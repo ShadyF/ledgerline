@@ -714,4 +714,5 @@ def notify_test(request: Request):
     location = f"/settings?test={result['state']}"
     if result["state"] == "failed" and result["errors"]:
         location += f"&reason={quote(result['errors'][0])}"
-    return RedirectResponse(location, status_code=303)
+    # The result sits in the Notifications tab, so the fragment opens that tab.
+    return RedirectResponse(f"{location}#notify", status_code=303)

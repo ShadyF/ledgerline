@@ -1,35 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Settings — Ledgerline{% endblock %}
 {% block body %}
-<section class="pane-list" aria-label="Settings sections">
-  <header class="lh"><h1>Settings</h1></header>
-  <p class="lh-sub">Effective configuration · read-only except categorization</p>
-  <ul class="rows">
-    {% for row in index %}
-    <li><a class="ix" href="#{{ row.anchor }}">
-      <span class="s {{ row.tone }}"></span>
-      <span class="nm">{{ row.name }}</span>
-      <span class="sum {{ row.tone if row.tone != 'ok' else '' }}">{{ row.summary }}</span>
-    </a></li>
-    {% endfor %}
-  </ul>
-  <div class="src">
-    <span>Values come from <b>environment variables</b>.</span>
-    <span>Change them in the homelab repo's SOPS secrets, then restart web and worker.</span>
-  </div>
-</section>
-<section class="pane-det" aria-label="Settings">
-  <header class="dh">
-    <h2>Settings</h2>
-    <div class="meta">
-      <span class="badge {{ header.tone }}">{{ header.text }}</span>
-      <span>{{ header.meta }}</span>
+{# One section's health badge in its head: tone and summary come from the index rows the tabs use. #}
+{% macro status(anchor) %}{% set row = index | selectattr("anchor", "equalto", anchor) | first %}<span class="badge {{ row.tone }} st-sum">{{ row.summary }}</span>{% endmacro %}
+{# The first red tab: the header problem count links to it. #}
+{% set problem_tab = index | selectattr("tone", "equalto", "bad") | first %}
+<main class="set" aria-label="Settings">
+  <header class="set-h">
+    <div class="top">
+      <h1>Settings</h1>
+      <div class="meta">
+        {% if header.tone == 'bad' and problem_tab %}
+        <a class="set-problems" href="#{{ problem_tab.anchor }}" title="Open {{ problem_tab.name }}"><span class="badge {{ header.tone }}">{{ header.text }}</span><span>{{ header.meta }}</span></a>
+        {% else %}
+        <span class="badge {{ header.tone }}">{{ header.text }}</span>
+        <span>{{ header.meta }}</span>
+        {% endif %}
+      </div>
     </div>
+    <p>Effective configuration · read-only except categorization. Values come from <b>environment variables</b>. Change them in the homelab repo's SOPS secrets, then restart web and worker.</p>
   </header>
+  {# Plain section links; the script below turns them into ARIA tabs. #}
+  <nav class="set-tabs" aria-label="Settings sections" data-set-tabs>
+    {% for row in index %}
+    <a class="set-tab" id="t-{{ row.anchor }}" href="#{{ row.anchor }}" title="{{ row.summary }}"><span class="s {{ row.tone }}" aria-hidden="true"></span>{{ row.name }}{% if row.tone == 'bad' %}<span class="vh"> (problem)</span>{% elif row.tone == 'amb' %}<span class="vh"> (warning)</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
   <div class="db">
     <section id="ledgers">
-      <div class="sec"><h3>Ledgers</h3><span>Where parsed SMS are written · keys come from env vars</span></div>
+      <div class="sec has-st"><h3>Ledgers</h3><span>Where parsed SMS are written · keys come from env vars</span>{{ status("ledgers") }}</div>
       {# Variant C: one row per ledger with its keys, list sizes, rules with an account and the active switch. #}
+      {# The wrapper scrolls sideways on a narrow screen and shows a shadow on the side with more columns. #}
+      <div class="ledgers-wrap">
       <table class="ledgers">
         <thead><tr><th>Ledger</th><th>Keys</th><th>Lists</th><th>Rules with an account</th><th>New SMS</th></tr></thead>
         <tbody>
@@ -79,6 +81,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
       {% if switch_warning %}
       <div class="note switch-warn" role="alert"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><strong>{{ switch_warning.rules|length }} rule{{ 's' if switch_warning.rules|length != 1 }} ha{{ 've' if switch_warning.rules|length != 1 else 's' }} no {{ switch_warning.label }} account.</strong>
         <p>With {{ switch_warning.label }} active, new SMS that match {{ 'these rules' if switch_warning.rules|length != 1 else 'this rule' }} are refused and wait in the Inbox until the rule gets a {{ switch_warning.label }} account.</p>
@@ -121,7 +124,7 @@
       </details>
     </section>
     <section id="llm">
-      <div class="sec"><h3>LLM providers</h3><span>First configured provider wins. Order is fixed by the spec.</span></div>
+      <div class="sec has-st"><h3>LLM providers</h3><span>First configured provider wins. Order is fixed by the spec.</span>{{ status("llm") }}</div>
       {% if llm_note %}
       <div class="note" role="alert"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><strong>No LLM provider is configured.</strong>
       <p>SMS that match no rule become <b>Unparsed SMS</b> at once: no suggestion, no retry. Set every variable of one provider below, then restart.</p></div>
@@ -157,7 +160,7 @@
       </ol>
     </section>
     <section id="categorize">
-      <div class="sec"><h3>Categorization</h3><span>Stored in the app · takes effect on the next SMS</span></div>
+      <div class="sec has-st"><h3>Categorization</h3><span>Stored in the app · takes effect on the next SMS</span>{{ status("categorize") }}</div>
       {# The one setting flipped here: plain form post, redirect back. #}
       {% if llm_categorize is none %}
       <div class="note" role="alert"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><strong>The switch could not be read.</strong>
@@ -173,7 +176,7 @@
       {% endif %}
     </section>
     <section id="notify">
-      <div class="sec"><h3>Notifications</h3><span>apprise → ntfy{% if targets %} · {{ targets|length }} target{{ 's' if targets|length != 1 }}{% endif %}</span></div>
+      <div class="sec has-st"><h3>Notifications</h3><span>apprise → ntfy{% if targets %} · {{ targets|length }} target{{ 's' if targets|length != 1 }}{% endif %}</span>{{ status("notify") }}</div>
       <ul class="kv">
         {% for row in notify_rows %}
         <li>
@@ -204,7 +207,7 @@
         <li><b>Unparsed SMS</b><em>normal</em></li><li><b>Format variation</b><em>normal</em></li></ul>
     </section>
     <section id="ingest">
-      <div class="sec"><h3>Ingest API</h3><span>What Tasker posts to</span></div>
+      <div class="sec has-st"><h3>Ingest API</h3><span>What Tasker posts to</span>{{ status("ingest") }}</div>
       <ul class="kv">
         {% for row in ingest_rows %}
         <li>
@@ -219,7 +222,7 @@
       </ul>
     </section>
     <section id="storage">
-      <div class="sec"><h3>Storage and queue</h3><span>Passwords inside URLs are masked</span></div>
+      <div class="sec has-st"><h3>Storage and queue</h3><span>Passwords inside URLs are masked</span>{{ status("storage") }}</div>
       <ul class="kv">
         {% for row in storage_rows %}
         <li>
@@ -234,8 +237,85 @@
       </ul>
     </section>
   </div>
-</section>
+</main>
 <script>
+/* Settings tabs. Without this script the page stays one long list and the
+   tab links are plain #anchors. With it, the links become ARIA tabs and only
+   one section shows at a time. Hash links (#ledgers, #categorize, ...) pick
+   the tab on load and on every hash change, so form redirects land right. */
+(function () {
+  var list = document.querySelector("[data-set-tabs]");
+  if (!list) return;
+  var scroller = document.querySelector(".set .db");
+  var tabs = [].slice.call(list.querySelectorAll("a"));
+  var panels = tabs.map(function (tab) {
+    return document.getElementById(tab.getAttribute("href").slice(1));
+  });
+
+  // Add the roles here, so a page without JS never claims tabs it cannot run.
+  list.setAttribute("role", "tablist");
+  tabs.forEach(function (tab, i) {
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panels[i].id);
+    panels[i].setAttribute("role", "tabpanel");
+    panels[i].setAttribute("aria-labelledby", tab.id);
+    // Panels hold the controls, so Tab goes straight into them; -1 lets a hash link focus one without a ring.
+    panels[i].tabIndex = -1;
+  });
+
+  // Show one panel and hide the rest; only the chosen tab stays in the Tab order.
+  function select(index, focus) {
+    tabs.forEach(function (tab, i) {
+      tab.setAttribute("aria-selected", i === index ? "true" : "false");
+      tab.tabIndex = i === index ? 0 : -1;
+      panels[i].hidden = i !== index;
+    });
+    scroller.scrollTop = 0;
+    if (focus) tabs[index].focus();
+    tabs[index].scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  // Pick the tab from the URL hash. The hash may name a section or an element
+  // inside one; no hash, or an unknown one, opens the first tab.
+  function fromHash() {
+    var id = decodeURIComponent(location.hash.slice(1));
+    var target = id ? document.getElementById(id) : null;
+    var index = 0;
+    panels.forEach(function (panel, i) {
+      if (target && panel.contains(target)) index = i;
+    });
+    select(index);
+    if (target && target !== panels[index]) target.scrollIntoView();
+  }
+
+  // Click picks a tab and keeps the hash in sync, so a reload or a copied link lands here.
+  tabs.forEach(function (tab, i) {
+    tab.addEventListener("click", function (event) {
+      event.preventDefault();
+      select(i);
+      history.replaceState(null, "", "#" + panels[i].id);
+    });
+
+    // Arrow keys move between tabs, Home and End jump to the ends (selection follows focus).
+    tab.addEventListener("keydown", function (event) {
+      var to = {
+        ArrowRight: (i + 1) % tabs.length,
+        ArrowLeft: (i - 1 + tabs.length) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1
+      }[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      select(to, true);
+      history.replaceState(null, "", "#" + panels[to].id);
+    });
+  });
+
+  // Follow later hash changes, such as the header problem link or the Cancel link.
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
+})();
+
 /* Sending state: while the test request is in flight the button disables
    itself (hx-disabled-elt) and the result slot shows the spinner. The
    response replaces the slot, so there is nothing to clean up. */
