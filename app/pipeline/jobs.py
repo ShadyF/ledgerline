@@ -24,9 +24,6 @@ from app.web.inbox import keys
 from app.models import LlmParse, Message, ParsedTransaction, Rule, Suggestion, Write
 from app.rules.engine import Transaction, evaluate, find_transaction, trial
 from app.ledger import LedgerAuthError, LedgerRejectedError
-# The adopt check moved to the Securo ledger; existing tests still reach the
-# tag match through this name.
-from app.securo.ledger import tag_in_notes as _tag_in_notes  # noqa: F401
 
 # Spec #11: jobs retry three times with backoff, then dead-letter. RQ Retry(3)
 # gives one initial attempt plus three retries; the fourth failure marks the
