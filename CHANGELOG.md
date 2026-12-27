@@ -1,3 +1,10 @@
+# [1.12.0](https://github.com/ShadyF/ledgerline/compare/v1.11.0...v1.12.0) (2026-12-27)
+
+
+### Features
+
+* settings tabs ([47b7e8f](https://github.com/ShadyF/ledgerline/commit/47b7e8fcda25f9194c54ea71fa1c26ddf2763a3b6894b28f20d52e50d247136a))
+
 # [1.11.0](https://github.com/ShadyF/securo-sms-parser/compare/v1.10.0...v1.11.0) (2026-12-27)
 
 
