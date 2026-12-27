@@ -1,3 +1,15 @@
+# [1.10.0](https://github.com/ShadyF/securo-sms-parser/compare/v1.9.0...v1.10.0) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sms:** review fixes for the open card refresh ([#45](https://github.com/ShadyF/securo-sms-parser/issues/45)) ([f6eaea5](https://github.com/ShadyF/securo-sms-parser/commit/f6eaea5e470487d40d1c96ab1dfaba886b39508aa091d97ad08bc5272a7d216d))
+
+
+### Features
+
+* **sms:** refresh the open ledger card while its write is queued ([#45](https://github.com/ShadyF/securo-sms-parser/issues/45)) ([52a8bcd](https://github.com/ShadyF/securo-sms-parser/commit/52a8bcddb899ba350f8276b49e2f4d99670b219cdd6bbaeb1762305b3bc44f30))
+
 # [1.9.0](https://github.com/ShadyF/securo-sms-parser/compare/v1.8.0...v1.9.0) (2026-12-26)
 
 
