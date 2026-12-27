@@ -627,3 +627,15 @@ def test_live_refresh_ignores_a_gone_or_unasked_card(client, db_session):
         html = client.get("/sms/live?sms=%s&led=sure" % sms).text
         assert "sl-card-" not in html
         assert '<div id="sl-live" hx-swap-oob="true" hidden></div>' in html
+
+
+def test_live_refresh_drops_late_answers_and_odd_ids(client, db_session):
+    m, _ = _seed(db_session)
+
+    # The poller drops an answer that lands after the page moved on.
+    html = client.get("/sms?sms=%d" % m["pending"].id).text
+    assert 'hx-on::before-swap="if (!this.isConnected) event.detail.shouldSwap = false"' in _poller(html)
+
+    # A non-ASCII digit is not an id: nothing swaps, and no server error.
+    response = client.get("/sms/live?ids=%C2%B2&sms=%C2%B2&led=sure")
+    assert response.status_code == 200 and "sl-card-" not in response.text

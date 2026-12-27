@@ -749,7 +749,7 @@ def _ids(values: list[str]) -> list[int]:
     # Keep each number once, in the order given.
     found = []
     for value in values:
-        if value.isdigit() and int(value) not in found:
+        if value.isascii() and value.isdigit() and int(value) not in found:
             found.append(int(value))
     return found
 
@@ -1021,6 +1021,8 @@ def sms_live(
     # Swap every card asked for, so a write that just finished shows its
     # final state once; only cards still queued keep refreshing.
     cards = [card for card in detail["cards"] if card["name"] in led] if detail else []
+
+    # Only rows still queued keep refreshing their status cells.
     live = [row["id"] for row in rows if "pending" in row["states"].values()]
     return templates.TemplateResponse(
         request,

@@ -1,5 +1,7 @@
 {# While listed writes or the open row's cards are queued, fetch their
    status cells and cards again every few seconds; the answer swaps each in
    place and replaces this poller. It swaps nothing itself, so the ticks,
-   the open row and the scroll position stay. #}
-<div id="sl-live"{% if oob %} hx-swap-oob="true"{% endif %}{% if live_url %} hx-get="{{ live_url }}" hx-trigger="every {{ live_seconds }}s" hx-swap="none" hx-target="this" hx-select="unset" hx-push-url="false"{% endif %} hidden></div>
+   the open row and the scroll position stay. An answer that arrives after
+   the page moved on (this poller is gone) is dropped, so it never brings
+   back an old poller. #}
+<div id="sl-live"{% if oob %} hx-swap-oob="true"{% endif %}{% if live_url %} hx-get="{{ live_url }}" hx-trigger="every {{ live_seconds }}s" hx-swap="none" hx-target="this" hx-select="unset" hx-push-url="false" hx-on::before-swap="if (!this.isConnected) event.detail.shouldSwap = false"{% endif %} hidden></div>
