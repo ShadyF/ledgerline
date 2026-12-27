@@ -18,6 +18,7 @@ from app.ledger import SECURO, SURE
 from app.models import AppSetting, Message, PayeeCategory, Rule, Write
 from app.pipeline import categorize
 from app.rules.engine import Transaction
+from app.securo.ledger import SecuroLedger
 from app.sure import ledger as sure_ledger
 from app.sure.client import SureAuthError
 from helpers import serve_stub
@@ -261,7 +262,13 @@ def test_securo_stays_the_target_when_securo_is_active(sure, db_session, llm, mo
     llm["answers"] = [json.dumps({"category": None})]
     queued = []
     monkeypatch.setattr(jobs, "enqueue_write", lambda mid, name=SECURO, **_: queued.append((mid, name)))
-    monkeypatch.setattr(categorize.securo_lists, "categories", lambda: ([], True))
+
+    # Securo answers an empty category list through its ledger factory.
+    class EmptySecuro(SecuroLedger):
+        def categories(self):
+            return [], True
+
+    monkeypatch.setitem(app.ledger._registry, SECURO, EmptySecuro)
 
     jobs.parse_message(message_id)
 
