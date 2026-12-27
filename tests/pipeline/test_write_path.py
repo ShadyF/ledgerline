@@ -17,6 +17,7 @@ import app.securo.mcp
 from app.config import queue_name
 from app.main import app as fastapi_app
 from app.models import LlmParse, Message, ParsedTransaction, Rule, Write
+from app.securo.ledger import tag_in_notes
 from helpers import forward_sms, run_one_job_cycle, serve_stub
 from stubs.stub_mcp import StubState, make_stub_app
 
@@ -613,14 +614,13 @@ def test_adopt_matches_the_tag_token_inside_notes(
 
 def test_tag_matching_is_whole_token():
     # :1 never matches :12, and notes carrying other content still match.
-    assert app.pipeline.jobs._tag_in_notes("securo-sms-parser:1", "securo-sms-parser:1") is True
-    assert app.pipeline.jobs._tag_in_notes("securo-sms-parser:12", "securo-sms-parser:1") is False
+    assert tag_in_notes("securo-sms-parser:1", "securo-sms-parser:1") is True
+    assert tag_in_notes("securo-sms-parser:12", "securo-sms-parser:1") is False
     assert (
-        app.pipeline.jobs._tag_in_notes("USD 10 @ 50 securo-sms-parser:7 rate 0.5",
-                               "securo-sms-parser:7")
+        tag_in_notes("USD 10 @ 50 securo-sms-parser:7 rate 0.5", "securo-sms-parser:7")
         is True
     )
-    assert app.pipeline.jobs._tag_in_notes(None, "securo-sms-parser:1") is False
+    assert tag_in_notes(None, "securo-sms-parser:1") is False
 
 
 def test_retry_all_resets_every_stopped_job_and_reports_the_pairs(db_session):

@@ -11,11 +11,13 @@ from decimal import Decimal
 
 import pytest
 
+import app.ledger
 import app.pipeline.categorize as categorize
 import app.pipeline.jobs as jobs
 from app.models import Message, PayeeCategory, Rule, Write
 from app.pipeline import llm
 from app.rules.engine import Transaction
+from app.securo.ledger import SecuroLedger
 
 CATEGORIES = [
     {"id": "cat-1", "name": "Dining"},
@@ -34,12 +36,19 @@ def env(monkeypatch):
     """Live category list and one LLM provider whose answers a test scripts."""
     state = {"categories": (CATEGORIES, True), "answers": [], "calls": 0}
     # Only Securo's keys set: Securo is the active ledger the parse job reads.
-    # The URL is never called; the lists below are patched.
+    # The URL is never called; the ledger below answers the category list.
     monkeypatch.setenv("SECURO_MCP_URL", "http://127.0.0.1:9/mcp")
     monkeypatch.setenv("SECURO_MCP_TOKEN", "synthetic-token")
     monkeypatch.delenv("SURE_API_URL", raising=False)
     monkeypatch.delenv("SURE_API_KEY", raising=False)
-    monkeypatch.setattr(categorize.securo_lists, "categories", lambda: state["categories"])
+
+    # Securo's factory yields the real ledger with its category list scripted,
+    # so the transfer rule stays Securo's own.
+    class ScriptedSecuro(SecuroLedger):
+        def categories(self):
+            return state["categories"]
+
+    monkeypatch.setitem(app.ledger._registry, app.ledger.SECURO, ScriptedSecuro)
     monkeypatch.setattr(categorize.config, "llm_providers", lambda: [PROVIDER])
 
     def chat(provider, messages):
