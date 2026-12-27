@@ -95,8 +95,8 @@ def push(title: str, body: str, priority: str, click) -> None:
 # The settings test notification (#20): normal priority, a 10 s timeout, and
 # a fixed payload that never carries SMS content (owner decision).
 TEST_TIMEOUT = 10.0
-TEST_TITLE = "Test from Securo SMS"
-TEST_BODY = "Settings test from the Securo SMS parser."
+TEST_TITLE = "Test from Ledgerline"
+TEST_BODY = "Settings test from Ledgerline."
 
 
 def _failure_reasons(services: list, result) -> list:

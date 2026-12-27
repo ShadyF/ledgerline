@@ -25,7 +25,8 @@ from app.rules.engine import Transaction
 from app.sure import lists
 
 # The fixed source every write carries; Sure dedupes on (account,
-# external_id, source), so it must never change between releases.
+# external_id, source), so it must never change between releases. It keeps
+# the app's old name for that reason.
 SOURCE = "securo-sms-parser"
 
 

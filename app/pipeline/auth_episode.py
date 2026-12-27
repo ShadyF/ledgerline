@@ -25,7 +25,8 @@ from app.pipeline import notify
 from app.models import LlmParse, Write
 
 # One Redis flag per ledger. Securo keeps the key of the old token episode,
-# so a flag set before this release still stands after it.
+# so a flag set before this release still stands after it. Both keep the
+# app's old "securo-sms" prefix for the same reason.
 KEYS = {
     ledger.SECURO: "securo-sms:token-expired",
     ledger.SURE: "securo-sms:auth-episode:sure",

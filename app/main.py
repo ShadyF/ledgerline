@@ -17,7 +17,7 @@ from app.web.inbox.routes import router as suggestions_router
 # Methods that change state; only these need the cross-site check.
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
-app = FastAPI(title="securo-sms-parser")
+app = FastAPI(title="Ledgerline")
 
 
 def _is_cross_site(request: Request) -> bool:

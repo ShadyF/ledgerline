@@ -1,6 +1,6 @@
-# securo-sms-parser
+# Ledgerline
 
-An SMS-to-Securo pipeline service: bank alert SMS forwarded from a phone are parsed into transactions and written to Securo, the user's finance app.
+An SMS-to-ledger pipeline service: bank alert SMS forwarded from a phone are parsed into transactions and written to the user's ledgers (Securo and Sure). The app was named securo-sms-parser before it wrote to Sure too.
 
 ## Language
 

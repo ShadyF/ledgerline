@@ -497,8 +497,8 @@ def test_notify_test_sends_normal_priority_10s_timeout_and_deep_link(
     response = client.post("/settings/notify-test", headers=HTMX)
     assert response.status_code == 200
     call = apprise_stub["notify"]
-    assert call["title"] == "Test from Securo SMS"
-    assert call["body"] == "Settings test from the Securo SMS parser."
+    assert call["title"] == "Test from Ledgerline"
+    assert call["body"] == "Settings test from Ledgerline."
     assert call["timeout"] == 10
     assert "priority=default" in apprise_stub["added"][0]
     assert "click=https%3A%2F%2Fsms.example.internal%2Fsettings" in apprise_stub["added"][0]

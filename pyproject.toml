@@ -1,7 +1,7 @@
 [project]
-name = "securo-sms-parser"
+name = "ledgerline"
 version = "0.1.0"
-description = "SMS-to-Securo pipeline service: web (FastAPI) and worker (RQ) from one image"
+description = "SMS-to-ledger pipeline service (Securo and Sure): web (FastAPI) and worker (RQ) from one image"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115",

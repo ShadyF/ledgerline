@@ -16,6 +16,8 @@ from app.securo.mcp import McpClient, McpError
 
 # The adopt tag every create carries (#9): the retry's duplicate check matches
 # on this tag only, so a hand-entered look-alike transaction is never claimed.
+# It keeps the app's old name: existing Securo rows carry it, so a rename
+# would stop retries from adopting them.
 TAG_PREFIX = "securo-sms-parser:"
 
 

@@ -41,7 +41,7 @@ Rules handle the routine, the LLM handles the new, and the human only approves. 
 
 ## Evidence on Hand
 
-- GLOSSARY.md and the wayfinder map (GitHub issues, ShadyF/securo-sms-parser) hold the settled decisions.
+- GLOSSARY.md and the wayfinder map (GitHub issues, ShadyF/ledgerline) hold the settled decisions.
 - No brand assets, no incumbent UI. Demo data in mockups must be synthetic and labeled as such; the repo is public and real SMS content never lands in it.
 
 ## Product Principles

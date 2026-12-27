@@ -2,7 +2,7 @@ name: pipeline
 
 # Test every push and pull request. On main, semantic-release cuts a
 # version from the Conventional Commits; the image goes to
-# ghcr.io/<owner>/securo-sms-parser with branch, sha and version tags.
+# ghcr.io/<owner>/ledgerline with branch, sha and version tags.
 on:
   push:
     branches:
@@ -15,7 +15,9 @@ on:
 # v6.0.3, so older majors fail with "couldn't find remote ref".
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  # Fixed app name, not the repo name, so the image path stays
+  # ghcr.io/<owner>/ledgerline whatever the repo is called.
+  IMAGE_NAME: ${{ github.repository_owner }}/ledgerline
 
 jobs:
   test:

@@ -1,11 +1,11 @@
 # Postgres + Redis run by default for dev and tests.
 # Full stack (web + worker from one image) behind the "app" profile:
 #   docker compose --profile app up --build
-name: securo-sms-parser
+name: ledgerline
 
 x-app: &app
   build: .
-  image: securo-sms-parser:dev
+  image: ledgerline:dev
   environment:
     DATABASE_URL: postgresql+psycopg://securo:securo@postgres:5432/securo
     REDIS_URL: redis://redis:6379/0
@@ -67,3 +67,6 @@ services:
 
 volumes:
   postgres-data:
+    # Pinned to the name from before the ledgerline rename, so an existing
+    # dev database survives the new compose project name.
+    name: securo-sms-parser_postgres-data

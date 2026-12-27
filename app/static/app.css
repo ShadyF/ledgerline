@@ -1,4 +1,4 @@
-/* Securo SMS shell + SMS browser. Triage layout; tokens carry dark and light.
+/* Ledgerline shell + SMS browser. Triage layout; tokens carry dark and light.
    The theme script in base.html sets data-theme before first paint: dark is
    the default set, [data-theme="light"] swaps every token for the light set. */
 

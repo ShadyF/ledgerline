@@ -9,7 +9,7 @@
    drawer; its confirm, and a ledger card's inline confirm, post to
    /sms/write. Status cells of queued writes refresh until the jobs end. #}
 {% extends "base.html" %}
-{% block title %}SMS — Securo SMS{% endblock %}
+{% block title %}SMS — Ledgerline{% endblock %}
 {% block body %}
 {% import "sms/_macros.html" as k %}
 <div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
