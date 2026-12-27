@@ -26,8 +26,6 @@ import app.config as config
 from app.models import AppSetting, PayeeCategory
 from app.pipeline import llm
 from app.rules.engine import Transaction
-# Not called here; existing tests patch the picker lists through this name.
-from app.securo import lists as securo_lists  # noqa: F401
 
 
 # The app_settings key of the categorization switch; on by default.
