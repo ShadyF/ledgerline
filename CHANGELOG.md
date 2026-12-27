@@ -1,3 +1,10 @@
+# [1.11.0](https://github.com/ShadyF/securo-sms-parser/compare/v1.10.0...v1.11.0) (2026-12-27)
+
+
+### Features
+
+* rename the app to Ledgerline ([de5051e](https://github.com/ShadyF/securo-sms-parser/commit/de5051e8b52ef954585a3dfefd4f163e4e0cdf068e6f4f4ac0c348cdf3181105))
+
 # [1.10.0](https://github.com/ShadyF/securo-sms-parser/compare/v1.9.0...v1.10.0) (2026-12-27)
 
 
