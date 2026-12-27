@@ -834,9 +834,11 @@ def _render_page(
         detail["per_ledger"] = name_fields(detail["per_ledger"], names)
         _name_confirms(detail["cards"], names)
 
-    # Listed rows with a queued write keep their status cells refreshing.
+    # Listed rows with a queued write keep their status cells refreshing,
+    # and so do the open row's cards whose write is queued or retrying.
     shown = kept[:LIST_LIMIT]
     live = [row["id"] for row in shown if "pending" in row["states"].values()]
+    cards_live = _pending_cards(detail)
 
     return templates.TemplateResponse(
         request,
@@ -862,12 +864,39 @@ def _render_page(
             "bulk": bulk,
             "result": result,
             "outcomes": OUTCOMES,
-            "live": live,
+            "live_url": live_url(live, params, cards_live),
             "live_seconds": LIVE_SECONDS,
             "url": lambda **changes: page_url(params, **changes),
             "nav_active": "sms",
         },
     )
+
+
+def _pending_cards(detail: Optional[dict]) -> list[str]:
+    """The ledgers whose card in the open row detail has a write queued or
+    retrying; empty with no open row."""
+    if detail is None:
+        return []
+    return [card["name"] for card in detail["cards"] if card["state"] == "pending"]
+
+
+def live_url(live: list[int], params: dict, cards: list[str]) -> Optional[str]:
+    """The live refresh address, or None once nothing is queued.
+
+    ``live`` names the listed SMS whose status cells refresh. ``cards``
+    names the ledgers whose card in the open row refreshes (#45); then the
+    filters and the open row ride along, so the swapped cards link to the
+    same list.
+    """
+    if not live and not cards:
+        return None
+
+    # The status cells alone need only their ids.
+    query: dict = {"ids": live}
+    if cards:
+        query.update({key: value for key, value in params.items() if value})
+        query["led"] = cards
+    return "/sms/live?%s" % urlencode(query, doseq=True)
 
 
 def _name_confirms(cards: list[dict], names: list[str]) -> None:
@@ -963,17 +992,35 @@ async def sms_write(request: Request):
 
 
 @router.get("/sms/live", response_class=HTMLResponse)
-def sms_live(request: Request, ids: list[str] = Query(default=[])):
-    """The status cells of listed SMS whose writes were queued, swapped in
-    place as their jobs finish, plus the next refresh while any is still
-    queued. The ticks and the open row stay as they are."""
-    # The asked-for rows' states in every shown ledger column.
+def sms_live(
+    request: Request,
+    ids: list[str] = Query(default=[]),
+    led: list[str] = Query(default=[]),
+    sender: str | None = None,
+    status: str | None = None,
+    securo: str | None = None,
+    sure: str | None = None,
+    sms: str | None = None,
+):
+    """The status cells of listed SMS whose writes were queued, and the open
+    row's ledger cards named in ``led`` (#45), swapped in place as their
+    jobs finish, plus the next refresh while any is still queued. The
+    ticks, the open row and the scroll position stay as they are."""
+    # The filters and the open row ride along only for a card refresh.
+    params = {"sender": sender, "status": status, ledger.SECURO: securo, ledger.SURE: sure, "sms": sms}
     wanted = _ids(ids)
+    opened = _ids([sms or ""])
+
+    # The asked-for rows' states in every shown ledger column, and the open
+    # row's detail when one of its cards was queued at the last refresh.
     with db_session() as session:
         names = shown_ledgers(session)
         rows = ledger_rows(session, names, None, None, only=wanted) if wanted else []
+        detail = row_detail(session, opened[0], names) if opened and led else None
 
-    # Only rows still queued keep refreshing.
+    # Swap every card asked for, so a write that just finished shows its
+    # final state once; only cards still queued keep refreshing.
+    cards = [card for card in detail["cards"] if card["name"] in led] if detail else []
     live = [row["id"] for row in rows if "pending" in row["states"].values()]
     return templates.TemplateResponse(
         request,
@@ -982,8 +1029,12 @@ def sms_live(request: Request, ids: list[str] = Query(default=[])):
             "rows": rows,
             "names": names,
             "states": LEDGER_STATES,
-            "live": live,
+            "detail": detail,
+            "cards": cards,
+            "outcomes": OUTCOMES,
+            "live_url": live_url(live, params, _pending_cards(detail)),
             "live_seconds": LIVE_SECONDS,
+            "url": lambda **changes: page_url(params, **changes),
         },
     )
 

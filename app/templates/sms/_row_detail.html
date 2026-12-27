@@ -97,40 +97,7 @@
 
   <section aria-label="Ledgers">
     <h3>Ledgers</h3>
-    {% for card in d.cards %}
-    <div class="sl-led">
-      <div class="sl-led-h"><b>{{ card.label }}</b>{{ k.state(states, card.state) }}</div>
-      {% if card.write %}
-      {% set w = card.write %}
-      {% if w.legs_note %}<p>{{ w.legs_note }}</p>{% endif %}
-      {% if w.refs %}
-      <dl class="sl-refs">{% for name, ref in w.refs %}<div><dt>{{ name }}</dt><dd class="mono">{{ ref or "—" }}</dd></div>{% endfor %}</dl>
-      {% endif %}
-      {% if w.error %}<p class="err">{{ w.error }}</p>{% endif %}
-      <p class="mutd">{{ w.attempts }} {{ 'attempt' if w.attempts == 1 else 'attempts' }}{% if card.reason %} · {{ card.reason }}{% endif %}</p>
-      {% else %}
-      <p class="mutd">{{ card.reason }}</p>
-      {% endif %}
-      {% set act = card.action %}
-      {% if result and result.origin == 'card' and result.ledger == card.name %}
-      {# A confirmed write: queued, or why it was not. #}
-      {% if result.queued %}<p class="sl-done"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Queued for {{ card.label }}. This card updates when you reopen the SMS.</p>
-      {% else %}<p class="sl-why">{{ k.outcome_icon(outcomes, act.kind) }}Nothing queued: {{ act.reason }}</p>{% endif %}
-      {% elif act.kind in ('write', 'retry') and confirm_ledger == card.name %}
-      {# The inline confirm names the amount and the account it goes to. #}
-      {% set c = card.confirm %}
-      <div class="sl-conf">
-        <p>{{ 'Retry' if act.kind == 'retry' else 'Write' }} <b class="amt">{{ c.amount }}{% if c.currency %} {{ c.currency }}{% endif %}</b> to <b>{{ c.accounts | join(' → ') }}</b> in {{ card.label }}?</p>
-        <button class="btn pri" form="sl-one">{{ 'Retry' if act.kind == 'retry' else 'Write' }} to {{ card.label }}</button>
-        <a class="btn ghost" href="{{ url(write=None) }}" data-keep-ticks>Cancel</a>
-      </div>
-      {% elif act.kind in ('write', 'retry') %}
-      <a class="btn" href="{{ url(write=card.name) }}" data-keep-ticks><svg class="i" aria-hidden="true"><use href="#{{ 'i-retry' if act.kind == 'retry' else 'i-send' }}"/></svg>{{ 'Retry' if act.kind == 'retry' else 'Write' }} to {{ card.label }}</a>
-      {% elif act.kind == 'refuse' and (card.write or card.state == 'none') %}
-      {# Say why it can't go again when the reason above does not. #}
-      <p class="sl-why bad">{{ k.outcome_icon(outcomes, act.kind) }}{{ act.reason }}</p>
-      {% endif %}
-    </div>
+    {% for card in d.cards %}{% include "sms/_card.html" %}
     {% endfor %}
   </section>
 </div>

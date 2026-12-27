@@ -420,7 +420,7 @@ def test_plain_sure_write_card(client, db_session):
     db_session.commit()
 
     html = client.get("/sms", params={"sms": message.id}).text
-    card = re.search(r'<div class="sl-led">\s*<div class="sl-led-h"><b>Sure</b>(.*?)</div>\s*</div>', html, re.S).group(1)
+    card = re.search(r'<div class="sl-led"[^>]*>\s*<div class="sl-led-h"><b>Sure</b>(.*?)</div>\s*</div>', html, re.S).group(1)
 
     assert _states(html, message.id) == [("bad", "No account"), ("ok", "Written")]
     assert '<dt>Sure transaction</dt><dd class="mono">sure-tx-9</dd>' in card

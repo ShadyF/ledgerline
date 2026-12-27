@@ -460,7 +460,7 @@ def test_an_unknown_ledger_is_a_bad_request(client, db_session, enqueued):
 
 
 def _card(html, label):
-    match = re.search(r'<div class="sl-led-h"><b>%s</b>(.*?)(?=<div class="sl-led">|</section>)' % label, html, re.S)
+    match = re.search(r'<div class="sl-led-h"><b>%s</b>(.*?)(?=<div class="sl-led"|<div id="sl-live"|</section>)' % label, html, re.S)
     assert match, "no %s card" % label
     return match.group(1)
 
@@ -537,3 +537,93 @@ def test_live_refresh_swaps_cells_and_stops_once_nothing_is_queued(client, db_se
     html = client.get("/sms/live?ids=%d" % m["pending"].id).text
     assert 'id="st-%d-sure" hx-swap-oob="true"><span class="ls ok">' % m["pending"].id in html
     assert '<div id="sl-live" hx-swap-oob="true" hidden></div>' in html
+
+
+# --- the open card refreshes while its write is queued (#45) ---
+
+
+def _poller(html):
+    return unescape(re.search(r'<div id="sl-live"[^>]*>', html).group(0))
+
+
+def test_open_card_refreshes_while_its_write_is_queued(client, db_session):
+    m, _ = _seed(db_session)
+
+    # The open row's queued Sure card joins the refresh, with the filters
+    # and the open row, so its swapped links keep the same list.
+    html = client.get("/sms?sender=BANK-A&sms=%d" % m["pending"].id).text
+    assert '<div class="sl-led" id="sl-card-%d-sure">' % m["pending"].id in html
+    poller = _poller(html)
+    assert 'hx-get="/sms/live?ids=%d&sender=BANK-A&sms=%d&led=sure"' % (m["pending"].id, m["pending"].id) in poller
+
+    # An open row with nothing queued adds no card to the refresh.
+    html = client.get("/sms?sms=%d" % m["dead"].id).text
+    assert "led=" not in _poller(html)
+
+
+def test_card_confirm_starts_the_card_refresh(client, db_session, enqueued):
+    m, _ = _seed(db_session)
+
+    html = _post(client, [m["new"].id], origin="card", sms=str(m["new"].id)).text
+
+    # The confirmed card reads Pending, says it updates, and refreshes.
+    card = _card(html, "Sure")
+    assert '<span class="ls amb">' in card
+    assert "Queued for Sure. This card updates as the write runs." in card
+    assert "sms=%d&led=sure" % m["new"].id in _poller(html)
+
+
+def test_live_refresh_swaps_the_open_card_until_its_write_ends(client, db_session):
+    m, _ = _seed(db_session)
+    url = "/sms/live?ids=%d&sender=BANK-A&sms=%d&led=sure" % (m["pending"].id, m["pending"].id)
+    card_tag = '<div class="sl-led" id="sl-card-%d-sure" hx-swap-oob="true">' % m["pending"].id
+
+    # Still queued: the card comes back Pending, and the refresh goes on.
+    html = client.get(url).text
+    assert card_tag in html and "sl-card-%d-securo" % m["pending"].id not in html
+    assert '<span class="ls amb">' in _card(html, "Sure")
+    assert "led=sure" in _poller(html)
+
+    # Retrying: the next refresh shows the new attempt and error.
+    write = db_session.query(Write).filter_by(message_id=m["pending"].id, ledger="sure").one()
+    write.attempts, write.last_error = 2, "Sure HTTP 503"
+    db_session.commit()
+    card = _card(client.get(url).text, "Sure")
+    assert "2 attempts" in card and "Sure HTTP 503" in card
+
+    # Written: one last swap shows the reference, then the refresh stops.
+    write.status, write.ledger_transaction_id, write.last_error = "succeeded", "SR-9", None
+    db_session.commit()
+    html = client.get(url).text
+    card = _card(html, "Sure")
+    assert card_tag in html and '<span class="ls ok">' in card and "SR-9" in card
+    assert '<div id="sl-live" hx-swap-oob="true" hidden></div>' in html
+
+
+def test_live_refresh_shows_a_failed_card_with_retry_and_stops(client, db_session):
+    m, _ = _seed(db_session)
+    write = db_session.query(Write).filter_by(message_id=m["pending"].id, ledger="sure").one()
+    write.status, write.attempts, write.last_error, write.error_kind = "dead", 4, "Sure HTTP 503", "other"
+    db_session.commit()
+
+    # The open row is filtered out of the list (shown on its own): the card
+    # still refreshes, and its Retry keeps the filters and the open row.
+    html = client.get("/sms/live?sender=BANK-B&sms=%d&led=sure" % m["pending"].id).text
+    card = _card(html, "Sure")
+    assert '<span class="ls bad">' in card and "4 attempts" in card
+    assert 'href="/sms?sender=BANK-B&amp;sms=%d&amp;write=sure"' % m["pending"].id in card
+    assert '<div id="sl-live" hx-swap-oob="true" hidden></div>' in html
+
+
+def test_live_refresh_ignores_a_gone_or_unasked_card(client, db_session):
+    m, _ = _seed(db_session)
+
+    # No ledger named: no card swaps, only the cells refresh.
+    html = client.get("/sms/live?ids=%d&sms=%d" % (m["pending"].id, m["pending"].id)).text
+    assert "sl-card-" not in html and "led=" not in _poller(html)
+
+    # An SMS that is gone, or a non-numeric id, swaps nothing and stops.
+    for sms in ("999999", "abc"):
+        html = client.get("/sms/live?sms=%s&led=sure" % sms).text
+        assert "sl-card-" not in html
+        assert '<div id="sl-live" hx-swap-oob="true" hidden></div>' in html
