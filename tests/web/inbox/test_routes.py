@@ -120,6 +120,42 @@ def test_empty_queue(client):
     assert body.count("Inbox empty.") == 2  # queue pane and detail pane
 
 
+# The empty-inbox note names the deployment's ntfy topic (#47), never a fixed
+# one. Synthetic tokens and hosts only.
+def test_empty_inbox_names_the_configured_topic(client, monkeypatch):
+    monkeypatch.setenv(
+        "APPRISE_URLS", "ntfys://tok-synthetic@ntfy.example.internal/alerts-home"
+    )
+    body = client.get("/").text
+    assert "ping ntfy topic <code>alerts-home</code>." in body
+    assert "securo-sms<" not in body
+    # The page names the topic only: no token and no host.
+    assert "tok-synthetic" not in body
+    assert "ntfy.example.internal" not in body
+
+
+def test_empty_inbox_names_several_topics(client, monkeypatch):
+    monkeypatch.setenv("APPRISE_URLS", "ntfy://u:pw-synthetic@h.example.internal/t1/t2")
+    body = client.get("/").text
+    assert "ping ntfy topics <code>t1</code>, <code>t2</code>." in body
+    assert "pw-synthetic" not in body
+
+
+def test_empty_inbox_with_a_non_ntfy_target_names_no_topic(client, monkeypatch):
+    monkeypatch.setenv("APPRISE_URLS", "mailto://user:pw-synthetic@mail.example.internal")
+    body = client.get("/").text
+    assert "New exceptions also send a notification." in body
+    assert "ntfy topic" not in body
+    assert "pw-synthetic" not in body
+
+
+def test_empty_inbox_without_targets_says_notifications_are_off(client, monkeypatch):
+    monkeypatch.delenv("APPRISE_URLS", raising=False)
+    body = client.get("/").text
+    assert "Notifications are off: no apprise target is set." in body
+    assert "ntfy topic" not in body
+
+
 def test_item_selects_a_row(client, db_session):
     sid, _ = seed(db_session)
     body = client.get(f"/?item=s{sid}").text

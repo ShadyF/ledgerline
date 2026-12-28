@@ -33,13 +33,15 @@ from app.web.inbox.queue import items, pinned
 import app.config as config
 from app.models import LlmParse, Message, Rule, Suggestion, Write
 from app.pipeline import llm
-from app import ledger
+from app import ledger, ntfy
 from app.rules.admin import RuleError
 
 router = APIRouter()
 templates = Jinja2Templates(
     directory=str(Path(__file__).resolve().parent.parent.parent / "templates")
 )
+# The empty-inbox note names the deployment's ntfy topics (#47), read per render.
+templates.env.globals["notify_summary"] = ntfy.summary
 
 
 def _redirect_home(session, removed_key: Optional[str]) -> RedirectResponse:

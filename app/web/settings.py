@@ -26,7 +26,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 from starlette.responses import RedirectResponse
 
-from app import config, ledger
+from app import config, ledger, ntfy
 from app.db import db_session
 from app.models import Rule
 from app.pipeline import categorize, notify
@@ -34,6 +34,8 @@ from app.sure import lists as sure_lists
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+# The test result names the deployment's ntfy topics (#47), read per render.
+templates.env.globals["notify_summary"] = ntfy.summary
 
 # Mask shapes from the approved design: a standalone secret and a token-only
 # URL userinfo get eight dots, a password inside a URL gets four. The lock

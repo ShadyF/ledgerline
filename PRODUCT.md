@@ -26,7 +26,7 @@ Rules handle the routine, the LLM handles the new, and the human only approves. 
 
 - Source: Android Tasker forwards `{api_key, sms_sender, sms}` to the public ingest endpoint.
 - Writes go to Securo over its MCP server (manually rotated JWT, ~90 days).
-- Notifications: apprise → local ntfy topic `securo-sms`; deep links land on this frontend.
+- Notifications: apprise → the local ntfy topic set in `APPRISE_URLS`; the UI names that topic. Deep links land on this frontend.
 - Deployment wiring (namespace, ingress, chart source) lives in the homelab repo, out of scope here.
 
 ## Capabilities and Constraints

@@ -182,7 +182,15 @@
   <div class="calm">
     <svg class="i" aria-hidden="true"><use href="#i-check"/></svg>
     <strong>Inbox empty.</strong>
-    <span>New exceptions also ping ntfy topic <code>securo-sms</code>.</span>
+    {# Name the deployment's ntfy topics (#47); no topic when none is set. #}
+    {% set nt = notify_summary() %}
+    {% if nt.topics %}
+    <span>New exceptions also ping ntfy topic{{ 's' if nt.topics|length > 1 }} {% for t in nt.topics %}<code>{{ t }}</code>{{ ', ' if not loop.last }}{% endfor %}.</span>
+    {% elif nt.targets %}
+    <span>New exceptions also send a notification.</span>
+    {% else %}
+    <span>Notifications are off: no apprise target is set.</span>
+    {% endif %}
   </div>
 </section>
 {% endif %}

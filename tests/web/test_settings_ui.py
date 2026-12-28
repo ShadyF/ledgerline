@@ -507,6 +507,28 @@ def test_notify_test_sends_normal_priority_10s_timeout_and_deep_link(
     assert 'role="status"' in response.text
 
 
+def test_notify_test_sent_names_the_configured_topic(client, apprise_stub, monkeypatch):
+    # #47: the sent result names the deployment's topic, not a fixed one.
+    monkeypatch.setenv(
+        "APPRISE_URLS", "ntfys://ntfy-token-synthetic@ntfy.example.internal/alerts-home"
+    )
+    response = client.post("/settings/notify-test", headers=HTMX)
+    assert "check ntfy topic <code>alerts-home</code> on your phone" in response.text
+    assert "securo-sms" not in response.text
+    assert "ntfy-token-synthetic" not in response.text
+
+
+def test_notify_test_sent_to_a_non_ntfy_target_names_no_topic(
+    client, apprise_stub, monkeypatch
+):
+    monkeypatch.setenv("APPRISE_URLS", "mailto://user:pw-synthetic@mail.example.internal")
+    response = client.post("/settings/notify-test", headers=HTMX)
+    assert "Sent." in response.text
+    assert "check your notification targets" in response.text
+    assert "ntfy topic" not in response.text
+    assert "pw-synthetic" not in response.text
+
+
 def test_notify_test_reports_apprise_failure_with_reason(client, apprise_stub):
     apprise_stub["result"] = FakeResult(
         [FakeService("ntfy", False, status="FAILURE")],
