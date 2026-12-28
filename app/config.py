@@ -46,7 +46,12 @@ def public_base_url() -> Optional[str]:
 
 def apprise_targets() -> list:
     """The configured APPRISE_URLS targets, blanks dropped."""
-    return [u.strip() for u in os.environ.get("APPRISE_URLS", "").split(",") if u.strip()]
+    return split_targets(os.environ.get("APPRISE_URLS", ""))
+
+
+def split_targets(raw: str) -> list:
+    """One APPRISE_URLS value split into its targets, blanks dropped."""
+    return [u.strip() for u in raw.split(",") if u.strip()]
 
 
 def securo_mcp_url() -> str:

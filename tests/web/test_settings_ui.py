@@ -518,9 +518,18 @@ def test_notify_test_sent_names_the_configured_topic(client, apprise_stub, monke
     assert "ntfy-token-synthetic" not in response.text
 
 
+def test_notify_test_sent_names_several_topics(client, apprise_stub, monkeypatch):
+    # One URL with two topics names both, and never the password.
+    monkeypatch.setenv("APPRISE_URLS", "ntfy://u:pw-synthetic@h.example.internal/t1/t2")
+    response = client.post("/settings/notify-test", headers=HTMX)
+    assert "check ntfy topics <code>t1</code>, <code>t2</code> on your phone" in response.text
+    assert "pw-synthetic" not in response.text
+
+
 def test_notify_test_sent_to_a_non_ntfy_target_names_no_topic(
     client, apprise_stub, monkeypatch
 ):
+    # A mail target has no topic, so the hint stays generic.
     monkeypatch.setenv("APPRISE_URLS", "mailto://user:pw-synthetic@mail.example.internal")
     response = client.post("/settings/notify-test", headers=HTMX)
     assert "Sent." in response.text
