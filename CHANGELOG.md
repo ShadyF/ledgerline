@@ -1,3 +1,11 @@
+## [1.12.1](https://github.com/ShadyF/ledgerline/compare/v1.12.0...v1.12.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* cache ntfy topic parsing and keep apprise quiet during renders ([a66a4c3](https://github.com/ShadyF/ledgerline/commit/a66a4c3d33d1c159e78c2c089c7056b0c6ba34ef8d732a98101782bb2b531114))
+* name the configured ntfy topic instead of a hard-coded one ([9893428](https://github.com/ShadyF/ledgerline/commit/98934288117f100aac6e4f1b11504c96b21bb2adf4ac1a37dd767e3d2a0cf544)), closes [#47](https://github.com/ShadyF/ledgerline/issues/47)
+
 # [1.12.0](https://github.com/ShadyF/ledgerline/compare/v1.11.0...v1.12.0) (2026-12-27)
 
 
