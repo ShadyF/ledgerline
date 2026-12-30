@@ -898,7 +898,15 @@ def _render_page(
         # The date range narrows the full match set before the display cap,
         # so the counts and Tick all honour it; a refused range is ignored.
         dates = date_range(params)
-        rows = ledger_rows(session, names, params.get("sender"), params.get("status"), dates=dates)
+        pool = ledger_rows(session, names, params.get("sender"), None, dates=dates)
+
+        # The Parse select's duplicate count honours every other filter but
+        # its own, so it equals what Tick all takes under that filter (#61).
+        duplicates = sum(1 for row in pool if row["status"] == "duplicate" and _keeps(row, filters))
+
+        # Then the Parse filter, and the ledger columns' own filters.
+        stage = params.get("status")
+        rows = [row for row in pool if row["status"] == stage] if stage else pool
         counts = state_counts(rows, names, filters)
         kept = [row for row in rows if _keeps(row, filters)]
 
@@ -944,6 +952,7 @@ def _render_page(
             "total": len(kept),
             "senders": senders,
             "stages": STAGES,
+            "duplicates": duplicates,
             "params": params,
             "filters": filters,
             "dates": dates,
