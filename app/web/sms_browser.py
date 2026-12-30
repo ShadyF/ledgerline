@@ -1190,6 +1190,60 @@ async def sms_write(request: Request):
     return response
 
 
+@router.post("/sms/delete")
+async def sms_delete(request: Request):
+    """Confirm a delete (#59, design #52): delete each SMS now, Sure first
+    when the drawer's Sure box is ticked, and show one result per SMS. The
+    form carries the SMS ids, the box, where the confirm came from and the
+    list filters."""
+    # The ids are the SMS to delete; the box is its own field, apart from
+    # the Sure column filter that rides along as ``sure``.
+    form = await request.form()
+    ids = _ids(form.getlist("delete_ids"))
+    results = manual_delete.execute(ids, delete_sure=form.get("delete_sure") == "1")
+
+    # A deleted SMS cannot stay open in the row detail.
+    params = _filters(form)
+    opened = _ids([params["sms"] or ""])
+    if opened and any(r.message_id == opened[0] and (r.deleted or r.gone) for r in results):
+        params["sms"] = None
+
+    # The page again, with the per-row result drawer.
+    result = delete_result(results, "card" if form.get("origin") == "card" else "bulk")
+    response = _render_page(request, params, _message_id(params["sms"]), {}, result)
+
+    # The address bar drops the confirm, so a reload shows the list.
+    response.headers["HX-Push-Url"] = page_url(params)
+    return response
+
+
+def delete_result(results: list[manual_delete.Result], origin: str) -> dict:
+    """The delete result drawer (#59): counts, then the rows that stayed
+    (each listed) before the rows that went (grouped by reason)."""
+    # Every SMS a Sure failure kept is listed on its own: the owner acts on
+    # each. The rest group by reason, like the preview.
+    kept = [r for r in results if not r.deleted and not r.gone]
+    groups: dict[str, list[manual_delete.Result]] = {}
+    for r in results:
+        if r.deleted or r.gone:
+            groups.setdefault(r.reason, []).append(r)
+
+    # The warnings of the whole set show once each under the groups.
+    return {
+        "kind": "delete",
+        "origin": origin,
+        "total": len(results),
+        "deleted": sum(1 for r in results if r.deleted),
+        "gone": sum(1 for r in results if r.gone),
+        "kept": kept,
+        "groups": [
+            {"reason": reason, "count": len(rows), "rows": rows[:GROUP_LIMIT]}
+            for reason, rows in groups.items()
+        ],
+        "warnings": sorted({w for r in results for w in r.warnings}),
+    }
+
+
 @router.get("/sms/live", response_class=HTMLResponse)
 def sms_live(
     request: Request,

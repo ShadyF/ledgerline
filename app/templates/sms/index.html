@@ -111,7 +111,7 @@
     <button class="btn" name="step" value="delete">Preview delete<svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></button>
   </div>
 
-  {% if deleting %}{% include "sms/_delete_preview.html" %}{% elif bulk %}{% include "sms/_preview.html" %}{% elif result and result.origin == 'bulk' %}{% include "sms/_result.html" %}{% endif %}
+  {% if deleting %}{% include "sms/_delete_preview.html" %}{% elif result and result.kind == 'delete' %}{% include "sms/_delete_result.html" %}{% elif bulk %}{% include "sms/_preview.html" %}{% elif result and result.origin == 'bulk' %}{% include "sms/_result.html" %}{% endif %}
 </form>
 {# The confirm forms sit outside the list form: their fields never mix
    with the ticks and the bar's ledger. #}

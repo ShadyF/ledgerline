@@ -113,7 +113,7 @@ def test_single_delete_of_a_sure_write_offers_the_unchecked_sure_box(client, db_
 
     assert "Delete 1 SMS" in drawer
     assert _sums(drawer) == {"sure": 1, "local": 0, "blocked": 0}
-    assert '<input type="checkbox" name="sure" value="1" form="sl-del">' in drawer
+    assert '<input type="checkbox" name="delete_sure" value="1" form="sl-del">' in drawer
     assert "Also delete 1 from Sure" in drawer
     # The confirm form posts the one id to the delete route.
     assert 'action="/sms/delete"' in html
@@ -140,7 +140,7 @@ def test_securo_write_shows_a_disabled_box_with_the_note(client, db_session):
 
     assert '<input type="checkbox" disabled>' in drawer
     assert "Securo has no delete tool" in drawer
-    assert 'name="sure"' not in drawer
+    assert 'name="delete_sure"' not in drawer
 
 
 def test_duplicate_only_set_has_no_ledger_boxes_and_no_originals_banner(client, db_session):
@@ -182,7 +182,7 @@ def test_pending_write_blocks_the_sure_box_only(client, db_session):
 
     assert _sums(drawer) == {"sure": 0, "local": 0, "blocked": 1}
     assert "A Sure write is in progress" in drawer
-    assert 'name="sure"' not in drawer
+    assert 'name="delete_sure"' not in drawer
     assert "Delete 1 SMS from Ledgerline" in drawer
 
 
@@ -194,7 +194,7 @@ def test_partial_transfer_warns_the_first_leg_may_remain(client, db_session):
     drawer = _drawer(client.get("/sms?sms=%d&delete=%d" % (m.id, m.id)).text)
 
     assert "The first transfer leg may remain in Sure" in drawer
-    assert 'name="sure"' not in drawer
+    assert 'name="delete_sure"' not in drawer
 
 
 def test_tick_all_previews_every_matching_sms(client, db_session):

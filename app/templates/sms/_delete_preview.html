@@ -47,7 +47,7 @@
   {% if d.counts.sure or d.securo_written %}
   <div class="sl-boxes">
     {% if d.counts.sure %}
-    <label><input type="checkbox" name="sure" value="1" form="sl-del">Also delete {{ d.counts.sure }} from Sure</label>
+    <label><input type="checkbox" name="delete_sure" value="1" form="sl-del">Also delete {{ d.counts.sure }} from Sure</label>
     {% endif %}
     {% if d.securo_written %}
     <label class="dis"><input type="checkbox" disabled>Securo: {{ d.securo_written }} {{ 'row stays' if d.securo_written == 1 else 'rows stay' }}. Securo has no delete tool.</label>

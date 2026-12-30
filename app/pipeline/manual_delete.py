@@ -13,19 +13,23 @@ Before the confirm, plan() sorts every SMS into what the delete can offer:
 Nothing blocks the local delete. Securo has no delete tool (#49), so a
 succeeded Securo write is only flagged: its row stays in Securo.
 
-This module plans only. The delete itself (#59) takes the same plan: a
-``sure`` row with the box ticked deletes ``sure_ids`` first, every other
-row deletes locally.
+plan() decides; execute() (#59) runs the confirmed delete from the same
+plan, one SMS after another: a ``sure`` row with the box ticked deletes
+``sure_ids`` in Sure first, and only a Sure success lets the local hard
+delete follow. Every other row deletes locally. Each SMS gets one Result.
 """
 
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
+from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session
 
 from app import ledger
+from app.db import db_session
 from app.models import Message, Write
+from app.pipeline import auth_episode
 from app.pipeline.jobs import LEG_NOTE_MARK
 from app.pipeline.manual_write import STAGE_REASONS
 
@@ -38,6 +42,9 @@ KINDS = (SURE, LOCAL, BLOCKED)
 
 # The warning a partial transfer write carries (#52).
 LEG_WARNING = "The first transfer leg may remain in Sure"
+
+# The reason a queued or retrying Sure write blocks the Sure delete.
+PENDING_REASON = "A Sure write is in progress"
 
 
 @dataclass
@@ -81,7 +88,7 @@ def outcome(message: Message, sure: Optional[Write], securo: Optional[Write]) ->
     # A queued or retrying write may still land in Sure: no Sure delete yet.
     if sure is not None and sure.status == "pending":
         item.kind = BLOCKED
-        item.reason = "A Sure write is in progress"
+        item.reason = PENDING_REASON
         return item
 
     # Without a succeeded Sure write there is nothing to delete there.
@@ -140,6 +147,139 @@ def counts(outcomes: list[Outcome]) -> dict[str, int]:
 def status_counts(outcomes: list[Outcome]) -> dict[str, int]:
     """How many SMS sit in each pipeline stage, most common first (#53)."""
     return dict(Counter(o.status for o in outcomes).most_common())
+
+
+SURE_DELETED = "deleted"
+SURE_KEPT = "kept"
+SURE_FAILED = "failed"
+SURE_NONE = "none"
+
+# The result warnings (#52): what may still sit in a ledger after a delete.
+SECURO_WARNING = "Its Securo row stays: Securo has no delete tool"
+PENDING_WARNING = "A Sure write was in progress: it may still land in Sure"
+
+
+@dataclass
+class Result:
+    """What a confirmed delete did for one SMS."""
+
+    message_id: int
+    # True once the Ledgerline row and its children are gone.
+    deleted: bool
+    # What happened in Sure: deleted, kept (box unticked), failed, none.
+    sure: str
+    reason: str
+    status: str = ""
+    sender: str = ""
+    received_at: Optional[object] = None
+    # The SMS was already gone when its turn came (another tab, a reload).
+    gone: bool = False
+    warnings: list[str] = field(default_factory=list)
+
+
+def execute(message_ids: Iterable[int], delete_sure: bool) -> list[Result]:
+    """Run a confirmed delete (#59, design #52): one Result per SMS, in id
+    order.
+
+    Synchronous, sequential, no cap. For each SMS the plan is taken again,
+    so a write that finished since the preview counts. With ``delete_sure``
+    a row with a succeeded Sure write is deleted in Sure first (both legs
+    of a transfer); any Sure failure (404 and 422 included) keeps the local
+    row. Without it, or with nothing in Sure, only the local row goes. The
+    local delete is a hard delete; the cascade (#55) takes the children.
+    """
+    return [_execute_one(message_id, delete_sure) for message_id in sorted(set(message_ids))]
+
+
+def _execute_one(message_id: int, delete_sure: bool) -> Result:
+    """Delete one SMS: Sure first when asked and possible, then locally."""
+    # The plan for this SMS now; no plan means it is already gone.
+    with db_session() as session:
+        found = plan(session, [message_id])
+        message = session.get(Message, message_id) if found else None
+        if message is None:
+            return Result(message_id, False, SURE_NONE, "Already deleted", gone=True)
+        item = found[0]
+        result = Result(
+            message_id, False, SURE_NONE, "Deleted from Ledgerline",
+            status=message.status, sender=message.sender, received_at=message.received_at,
+            warnings=list(item.warnings),
+        )
+
+    # What may stay behind in a ledger, whatever happens to the local row.
+    if item.securo_written:
+        result.warnings.append(SECURO_WARNING)
+    if item.kind == BLOCKED and item.reason == PENDING_REASON:
+        result.warnings.append(PENDING_WARNING)
+
+    # A row with a Sure copy: delete it there first when the box is ticked,
+    # and stop on any failure so the local row stays (#52).
+    if item.kind == SURE:
+        if not delete_sure:
+            result.sure = SURE_KEPT
+            result.reason = "Deleted from Ledgerline; kept in Sure"
+        elif not _delete_in_sure(item, result):
+            return result
+        else:
+            result.sure = SURE_DELETED
+            result.reason = "Deleted from Ledgerline and Sure"
+
+    # The local hard delete; the database cascade removes the children. A
+    # row deleted meanwhile (another tab) deletes nothing and says so.
+    with db_session() as session:
+        gone = session.execute(sql_delete(Message).where(Message.id == message_id)).rowcount
+    result.deleted = bool(gone)
+    if not gone:
+        result.gone = True
+        result.reason = "Already deleted"
+    return result
+
+
+def _delete_in_sure(item: Outcome, result: Result) -> bool:
+    """Delete the SMS's Sure transactions; True on success. A failure fills
+    ``result`` with the reason and keeps the local row."""
+    try:
+        ledger.get(ledger.SURE).delete(*item.sure_ids)
+        return True
+    except ledger.LedgerAuthError as exc:
+        # The client already marked Sure's auth episode; the first refusal
+        # in the episode also sends its one notification.
+        result.reason = "Sure refused the key: kept everywhere"
+        auth_episode.notify_start(exc, ledger.SURE)
+        error = exc
+    except ledger.LedgerRejectedError as exc:
+        # 404 (not in Sure) and 422 (a split part) are failures too (#52).
+        status = getattr(exc, "status", None)
+        result.reason = f"Sure refused the delete (HTTP {status}): kept everywhere"
+        error = exc
+    except ledger.LedgerError as exc:
+        result.reason = f"Sure delete failed: kept everywhere ({exc})"
+        error = exc
+    result.sure = SURE_FAILED
+
+    # One transfer leg went before the failure: store only the remaining
+    # leg, so a retry deletes it rather than meeting a 404 on the gone one.
+    if error.deleted_leg:
+        _keep_remaining_leg(result.message_id, error.deleted_leg)
+        result.reason = result.reason.replace("kept everywhere", "one transfer leg remains in Sure")
+        result.warnings.append(f"Transfer leg {error.deleted_leg} was deleted from Sure; the other leg remains")
+    return False
+
+
+def _keep_remaining_leg(message_id: int, deleted_leg: str) -> None:
+    """After a half-deleted transfer, point the Sure write at the leg that
+    is still in Sure."""
+    with db_session() as session:
+        write = session.query(Write).filter_by(message_id=message_id, ledger=ledger.SURE).one_or_none()
+        if write is None or not write.ledger_transfer_leg_id:
+            return
+        remaining = (
+            write.ledger_transfer_leg_id
+            if write.ledger_transaction_id == deleted_leg
+            else write.ledger_transaction_id
+        )
+        write.ledger_transaction_id = remaining
+        write.ledger_transfer_leg_id = None
 
 
 def _in_chunks(session: Session, model, column, ids: list[int], size: int = 500):
