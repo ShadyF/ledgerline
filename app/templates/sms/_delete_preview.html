@@ -1,0 +1,61 @@
+{# The delete confirm drawer (#57, design #52 and #53), for one SMS from its
+   row detail or for the ticked SMS from the bar: counts per delete outcome,
+   one row per pipeline stage, one re-ingest banner for originals, then the
+   groups by reason with per-row detail. The Sure box shows only when a
+   succeeded Sure write exists and starts unchecked; the Securo box shows
+   disabled when a Securo write succeeded. The confirm posts the sl-del
+   form to /sms/delete (#59). #}
+{% set d = deleting %}
+{% if d.origin == 'card' %}
+{% set back = url(delete=None) %}
+{% else %}
+{% set back = url(ids=None if tick_all else (ticked | list), all='1' if tick_all else None, to=target) %}
+{% endif %}
+<a class="sl-scrim" href="{{ back }}" aria-label="Close the delete preview"></a>
+<aside class="sl-drawer" aria-label="Delete preview">
+  <header>
+    <h2>Delete {{ d.ids | length }} SMS</h2>
+    <a class="ib" href="{{ back }}" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></a>
+  </header>
+  <div class="sl-sum three">
+    {% for kind, (label, _) in delete_outcomes.items() %}
+    <div class="sl-sum-del-{{ kind }}"><b class="amt">{{ d.counts[kind] }}</b><span>{{ label }}</span></div>
+    {% endfor %}
+  </div>
+  <div class="sl-groups">
+    <ul class="sl-stat" aria-label="By status">
+      {% for status, n in d.statuses.items() %}<li data-status="{{ status }}"><span>{{ status }}</span><b class="amt">{{ n }}</b></li>{% endfor %}
+    </ul>
+    {% if d.originals %}
+    <div class="verr warn" role="status">
+      <svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>
+      <strong>{{ d.originals }} {{ 'original' if d.originals == 1 else 'originals' }}</strong>
+      <p>Once deleted, the same SMS forwarded again is processed as new, not stored as a Duplicate.</p>
+    </div>
+    {% endif %}
+    {% for g in d.groups %}
+    <details class="sl-g del-{{ g.kind }}"{% if g.kind == 'blocked' or d.ids | length == 1 %} open{% endif %}>
+      <summary><svg class="i" aria-hidden="true"><use href="#{{ delete_outcomes[g.kind][1] }}"/></svg><span>{{ g.reason }}</span><b class="amt">{{ g.count }}</b></summary>
+      {% for w in g.warnings %}<p class="sl-why bad"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>{{ w }}</p>{% endfor %}
+      <ul>
+        {% for m, o in g.rows %}<li><span>{{ m.received_at.strftime("%d %b") }}</span><span>{{ m.sender }}{% if o.original %} · original{% endif %}{% if o.sure_ids %} · <span class="mono">{{ o.sure_ids | join(' + ') }}</span>{% endif %}</span><span class="amt">{{ m.amount or '—' }}</span></li>{% endfor %}
+        {% if g.count > g.rows | length %}<li class="more">and {{ g.count - g.rows | length }} more</li>{% endif %}
+      </ul>
+    </details>
+    {% endfor %}
+  </div>
+  {% if d.counts.sure or d.securo_written %}
+  <div class="sl-boxes">
+    {% if d.counts.sure %}
+    <label><input type="checkbox" name="sure" value="1" form="sl-del">Also delete {{ d.counts.sure }} from Sure</label>
+    {% endif %}
+    {% if d.securo_written %}
+    <label class="dis"><input type="checkbox" disabled>Securo: {{ d.securo_written }} {{ 'row stays' if d.securo_written == 1 else 'rows stay' }}. Securo has no delete tool.</label>
+    {% endif %}
+  </div>
+  {% endif %}
+  <footer>
+    <button class="btn pri" form="sl-del">Delete {{ d.ids | length }} SMS from Ledgerline</button>
+    <a class="btn ghost" href="{{ back }}">Back to the list</a>
+  </footer>
+</aside>

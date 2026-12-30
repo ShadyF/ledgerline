@@ -99,5 +99,7 @@
     <h3>Ledgers</h3>
     {% for card in d.cards %}{% include "sms/_card.html" %}
     {% endfor %}
+    {# Delete opens the delete confirm drawer for this one SMS (#57). #}
+    <a class="btn rej sl-del-one" href="{{ url(delete=d.id) }}" data-keep-ticks><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Delete SMS</a>
   </section>
 </div>

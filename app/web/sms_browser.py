@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.db import db_session
 from app.models import LlmParse, Message, ParsedTransaction, Rule, Suggestion, Write
-from app.pipeline import categorize, manual_write
+from app.pipeline import categorize, manual_delete, manual_write
 from app.rules.engine import evaluate
 from app import ledger
 from app.web.inbox.keys import suggestion_key
@@ -213,6 +213,13 @@ OUTCOMES = {
     manual_write.RETRY: ("Will retry", "i-retry"),
     manual_write.SKIP: ("Will skip", "i-dash"),
     manual_write.REFUSE: ("Will refuse", "i-ban"),
+}
+
+# Each delete outcome's preview label and icon, in preview order (#57).
+DELETE_OUTCOMES = {
+    manual_delete.SURE: ("Ledgerline + Sure", "i-trash"),
+    manual_delete.LOCAL: ("Ledgerline only", "i-trash"),
+    manual_delete.BLOCKED: ("Sure delete blocked", "i-ban"),
 }
 
 # How many SMS each preview group lists by name; the count covers the rest.
@@ -783,6 +790,40 @@ def preview(session: Session, rows: dict[int, dict], ids: list[int], target: str
     }
 
 
+def delete_preview(rows: dict[int, dict], outcomes: list[manual_delete.Outcome]) -> dict:
+    """The delete confirm drawer (#57): what deleting the SMS would do,
+    counted per outcome and per pipeline stage, grouped by reason.
+
+    Each group lists its first SMS with the plan's per-row detail (the
+    Sure ids a ticked box deletes, original or not, warnings).
+    """
+    # One group per outcome and reason, in preview order.
+    grouped: dict[tuple[str, str], list[manual_delete.Outcome]] = {}
+    for item in sorted(outcomes, key=lambda o: manual_delete.KINDS.index(o.kind)):
+        grouped.setdefault((item.kind, item.reason), []).append(item)
+    groups = [
+        {
+            "kind": kind,
+            "reason": reason,
+            "count": len(found),
+            "rows": [(rows[o.message_id], o) for o in found[:GROUP_LIMIT] if o.message_id in rows],
+            "warnings": sorted({w for o in found for w in o.warnings}),
+        }
+        for (kind, reason), found in grouped.items()
+    ]
+
+    # The confirm's checkboxes and banners come from the whole set.
+    counts = manual_delete.counts(outcomes)
+    return {
+        "ids": [o.message_id for o in outcomes],
+        "counts": counts,
+        "statuses": manual_delete.status_counts(outcomes),
+        "groups": groups,
+        "originals": sum(1 for o in outcomes if o.original),
+        "securo_written": sum(1 for o in outcomes if o.securo_written),
+    }
+
+
 def _render_page(
     request: Request,
     params: dict,
@@ -824,6 +865,22 @@ def _render_page(
         if pick.get("step") == "preview" and ticked:
             bulk = preview(session, {row["id"]: row for row in kept}, ticked, target)
 
+        # The delete drawer (#57): the ticked SMS from the bar's Preview
+        # delete, or one SMS from its row detail, which may sit outside
+        # the filtered list. An id that is not a stored SMS opens nothing.
+        deleting = None
+        one = pick.get("delete")
+        if one is not None:
+            found = ledger_rows(session, names, None, None, only=[one])
+            outcomes = manual_delete.plan(session, [one])
+            if outcomes:
+                deleting = delete_preview({row["id"]: row for row in found}, outcomes)
+                deleting["origin"] = "card"
+        elif pick.get("step") == "delete" and ticked:
+            outcomes = manual_delete.plan(session, ticked)
+            deleting = delete_preview({row["id"]: row for row in kept}, outcomes)
+            deleting["origin"] = "bulk"
+
         # The open row's detail; an id that is not a stored SMS is a 404.
         detail = row_detail(session, selected, names) if selected else None
         if selected and detail is None:
@@ -862,6 +919,8 @@ def _render_page(
             "target": target,
             "confirm_ledger": pick.get("write") if pick.get("write") in names else None,
             "bulk": bulk,
+            "deleting": deleting,
+            "delete_outcomes": DELETE_OUTCOMES,
             "result": result,
             "outcomes": OUTCOMES,
             "live_url": live_url(live, params, cards_live),
@@ -943,12 +1002,18 @@ def sms_page(
     to: str | None = None,
     step: str | None = None,
     write: str | None = None,
+    delete: str | None = None,
 ):
     # The filters ride in the query string; ?sms= opens one row's detail.
     params = {"sender": sender, "status": status, ledger.SECURO: securo, ledger.SURE: sure, "sms": sms}
 
-    # The ticks, the bar's ledger and the open step ride along with them.
-    pick = {"ids": _ids(ids), "all": tick_all, "to": to, "step": step, "write": write}
+    # The ticks, the bar's ledger and the open step ride along with them;
+    # ?delete= opens the delete drawer for one SMS.
+    one = _ids([delete or ""])
+    pick = {
+        "ids": _ids(ids), "all": tick_all, "to": to, "step": step, "write": write,
+        "delete": one[0] if one else None,
+    }
     return _render_page(request, params, _message_id(sms), pick)
 
 
