@@ -93,6 +93,16 @@ def test_transaction_range_compares_parsed_dates_and_drops_rows_without_one(clie
     assert 'name="date_field" value="transaction" checked' in html
 
 
+def test_picking_transaction_alone_drops_rows_without_a_parsed_date(client, db_session):
+    dated = _sms(db_session, "synthetic a", _utc(1, 9), txn_date="2026-11-01")
+    _sms(db_session, "synthetic b", _utc(2, 9), status="unparsed")
+    db_session.commit()
+
+    html = client.get("/sms", params={"date_field": "transaction"}).text
+
+    assert _listed(html) == [dated.id]
+
+
 def test_received_is_the_default_field(client, db_session):
     _sms(db_session, "synthetic a", _utc(1, 9))
     db_session.commit()

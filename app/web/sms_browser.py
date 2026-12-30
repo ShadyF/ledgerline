@@ -224,6 +224,7 @@ LIVE_SECONDS = 3
 # The fields the date range can apply to (#60): the receive time, or the
 # parsed transaction's date. Received is the default and rides as no param.
 DATE_FIELDS = {"received": "Received", "transaction": "Transaction"}
+DEFAULT_DATE_FIELD = "received"
 
 # The date presets: label and how many days back from today they start.
 PRESETS = [("Last 7 days", 7), ("Last 30 days", 30)]
@@ -240,10 +241,11 @@ def date_range(params: dict) -> dict:
 
     From and to are local calendar dates, both inclusive; either may be
     left out. An unparsable date, or from after to, sets ``error`` and the
-    range is not applied. ``active`` is true only for a valid range with at
-    least one bound.
+    range is not applied. ``active`` is true for a valid range with at
+    least one bound, and whenever the field is Transaction.
     """
-    field = params.get("date_field") if params.get("date_field") in DATE_FIELDS else "received"
+    # An unknown or missing field reads as the default, Received.
+    field = params.get("date_field") if params.get("date_field") in DATE_FIELDS else DEFAULT_DATE_FIELD
     found = {"field": field, "start": None, "end": None, "error": None, "active": False}
 
     # Parse each bound; any bad one refuses the whole range.
@@ -262,7 +264,9 @@ def date_range(params: dict) -> dict:
         found.update(start=None, end=None, error="the From date is after the To date")
         return found
 
-    found["active"] = bool(found["start"] or found["end"])
+    # Picking Transaction filters even with no bounds: it drops SMS with no
+    # parsed date (#54).
+    found["active"] = bool(found["start"] or found["end"]) or field == "transaction"
     return found
 
 
@@ -275,6 +279,7 @@ def _filter_dates(query, dates: dict):
     Transaction compares the parsed YYYY-MM-DD text, which sorts like a
     date; the inner join drops SMS with no parsed transaction.
     """
+    # Either bound may be missing; a missing one leaves that side open.
     start, end = dates["start"], dates["end"]
 
     # The parsed date is plain text, so ISO strings compare in date order.
@@ -303,6 +308,7 @@ def _utc_midnight(day: date, tz) -> datetime:
 def presets(params: dict) -> list[tuple[str, str]]:
     """Each preset's label and the /sms URL it opens: the current filters
     and date field with from = today - N and to = today."""
+    # Every preset counts back from the same local today.
     now = today()
     return [
         (label, page_url(params, date_from=(now - timedelta(days=days)).isoformat(), date_to=now.isoformat()))
@@ -904,7 +910,9 @@ def _render_page(
         # its own, so it equals what Tick all takes under that filter (#61).
         duplicates = sum(1 for row in pool if row["status"] == "duplicate" and _keeps(row, filters))
 
-        # Then the Parse filter, and the ledger columns' own filters.
+        # Then the Parse filter, and the ledger columns' own filters. The
+        # stage filter runs here, not in SQL, because the duplicate count
+        # above needs the pool before it.
         stage = params.get("status")
         rows = [row for row in pool if row["status"] == stage] if stage else pool
         counts = state_counts(rows, names, filters)
@@ -1034,10 +1042,11 @@ def _message_id(value: Optional[str]) -> Optional[int]:
 
 def _filters(source) -> dict:
     """The filter and open-row parameters from a query string or a form."""
+    # The plain filters, then the date filter in its URL form.
     keys = ("sender", "status", ledger.SECURO, ledger.SURE, "sms")
-    found = {key: source.get(key) or None for key in keys}
-    found.update(_date_params(source.get("date_from"), source.get("date_to"), source.get("date_field")))
-    return found
+    params = {key: source.get(key) or None for key in keys}
+    params.update(_date_params(source.get("date_from"), source.get("date_to"), source.get("date_field")))
+    return params
 
 
 def _date_params(date_from: Optional[str], date_to: Optional[str], date_field: Optional[str]) -> dict:
@@ -1046,7 +1055,7 @@ def _date_params(date_from: Optional[str], date_to: Optional[str], date_field: O
     return {
         "date_from": date_from or None,
         "date_to": date_to or None,
-        "date_field": date_field if date_field in DATE_FIELDS and date_field != "received" else None,
+        "date_field": date_field if date_field in DATE_FIELDS and date_field != DEFAULT_DATE_FIELD else None,
     }
 
 

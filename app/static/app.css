@@ -697,10 +697,8 @@ a.sl-by:hover b { color: var(--blu); }
 .sl-t > tbody > tr.tk > td { background: color-mix(in srgb, var(--amb) 7%, transparent); }
 .sl-scroll { padding-bottom: 6rem; }
 .sl-bar { position: absolute; left: 50%; bottom: 1.5rem; z-index: 4; transform: translate(-50%, 1rem); opacity: 0; pointer-events: none; display: flex; align-items: center; gap: 1rem; padding: .55rem .6rem .55rem 1rem; background: var(--pan); border: 1px solid var(--line); border-radius: .75rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); transition: transform .2s cubic-bezier(.2, .8, .2, 1), opacity .2s; white-space: nowrap; font-size: .8125rem; }
-.sl.has-sel .sl-bar { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
 /* With the duplicate filter on, the bar shows before any tick so its hint is seen (#61). */
-.sl.sl-dup .sl-bar { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
-.sl-hint { color: var(--mut); }
+.sl.has-sel .sl-bar, .sl.sl-duplicate .sl-bar { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
 .sl-bar button.lnk { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; }
 .sl-to { display: inline-flex; align-items: center; gap: .5rem; color: var(--mut); }
 .sl-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); z-index: 5; }

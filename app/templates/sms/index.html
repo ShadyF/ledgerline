@@ -12,7 +12,7 @@
 {% block title %}SMS — Ledgerline{% endblock %}
 {% block body %}
 {% import "sms/_macros.html" as k %}
-<div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}{% if params.status == 'duplicate' %} sl-dup{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
+<div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}{% if params.status == 'duplicate' %} sl-duplicate{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
 <form class="filters" method="get" action="/sms">
   {% if tick_all %}<input type="hidden" name="all" value="1" data-tick-all>{% endif %}
   <header class="sl-head">
@@ -101,7 +101,7 @@
 
   {# The floating bar: how many are ticked, Tick all, the target ledger. #}
   <div class="sl-bar" role="region" aria-label="Write ticked SMS">
-    <p><b data-tick-count>{{ ticked|length }}</b> ticked{% if tick_all %}<span data-tick-all> · all matching SMS</span>{% elif total > 1 %} · <button class="lnk" name="all" value="1">Tick all {{ total }} matching</button>{% endif %} · <a class="lnk" href="{{ url() }}">Clear</a>{% if params.status == 'duplicate' %} · <span class="sl-hint">Tick all, then Preview delete</span>{% endif %}</p>
+    <p><b data-tick-count>{{ ticked|length }}</b> ticked{% if tick_all %}<span data-tick-all> · all matching SMS</span>{% elif total > 1 %} · <button class="lnk" name="all" value="1">Tick all {{ total }} matching</button>{% endif %} · <a class="lnk" href="{{ url() }}">Clear</a>{% if params.status == 'duplicate' %} · <span class="mutd">Tick all, then Preview delete</span>{% endif %}</p>
     <span class="sl-to">Write to
       <span class="seg">
         {% for name, label in ledgers %}<label><input type="radio" name="to" value="{{ name }}"{% if target == name %} checked{% endif %}>{{ label }}</label>{% endfor %}

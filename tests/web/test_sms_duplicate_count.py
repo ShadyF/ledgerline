@@ -109,5 +109,5 @@ def test_hint_shows_only_with_the_duplicate_filter(client, db_session):
     assert HINT in on
     assert HINT not in off and HINT not in none
     # The bar shows with the hint before anything is ticked.
-    assert re.search(r'id="sms-page" class="sl[^"]*\bsl-dup\b', on)
-    assert "sl-dup" not in off
+    assert re.search(r'id="sms-page" class="sl[^"]*\bsl-duplicate\b', on)
+    assert "sl-duplicate" not in off
