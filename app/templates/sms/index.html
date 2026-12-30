@@ -12,7 +12,7 @@
 {% block title %}SMS — Ledgerline{% endblock %}
 {% block body %}
 {% import "sms/_macros.html" as k %}
-<div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
+<div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}{% if params.status == 'duplicate' %} sl-duplicate{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
 <form class="filters" method="get" action="/sms">
   {% if tick_all %}<input type="hidden" name="all" value="1" data-tick-all>{% endif %}
   <header class="sl-head">
@@ -29,12 +29,23 @@
       <label>Parse
         <select name="status">
           <option value="">All</option>
-          {% for st in stages %}<option value="{{ st }}"{% if st == params.status %} selected{% endif %}>{{ st }}</option>{% endfor %}
+          {% for st in stages %}<option value="{{ st }}"{% if st == params.status %} selected{% endif %}>{{ "Duplicate (%d)" % duplicates if st == "duplicate" else st }}</option>{% endfor %}
         </select>
       </label>
-      {% if params.sender or params.status or filters %}<a class="btn ghost" href="/sms">Clear filters</a>{% endif %}
+      {# The date filter (#60): a from/to range, presets that set only
+         from/to, and the field the range applies to. #}
+      <span class="sl-dates">
+        <label>From <input type="date" name="date_from" value="{{ params.date_from or '' }}" data-autosubmit></label>
+        <label>To <input type="date" name="date_to" value="{{ params.date_to or '' }}" data-autosubmit></label>
+        {% for label, href in presets %}<a class="lnk" href="{{ href }}">{{ label }}</a>{% endfor %}
+        <span class="seg" role="radiogroup" aria-label="Date applies to">
+          {% for key, label in date_fields.items() %}<label><input type="radio" name="date_field" value="{{ key }}"{% if dates.field == key %} checked{% endif %} data-autosubmit>{{ label }}</label>{% endfor %}
+        </span>
+      </span>
+      {% if params.sender or params.status or filters or params.date_from or params.date_to or params.date_field %}<a class="btn ghost" href="/sms">Clear filters</a>{% endif %}
       <noscript><button class="btn">Filter</button></noscript>
     </div>
+    {% if dates.error %}<p class="err sl-derr" role="alert">Invalid date range: {{ dates.error }}. The date filter is not applied.</p>{% endif %}
   </header>
 
   <div class="sl-scroll">
@@ -75,7 +86,7 @@
       <tr class="sl-x"><td colspan="{{ 5 + ledgers|length }}">{% include "sms/_row_detail.html" %}</td></tr>
       {% endif %}
       {% else %}
-      <tr><td colspan="{{ 5 + ledgers|length }}" class="empty">No SMS{% if params.sender or params.status or filters %} match these filters{% endif %}.</td></tr>
+      <tr><td colspan="{{ 5 + ledgers|length }}" class="empty">{% if dates.active %}No SMS in this date range.{% else %}No SMS{% if params.sender or params.status or filters %} match these filters{% endif %}.{% endif %}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -90,7 +101,7 @@
 
   {# The floating bar: how many are ticked, Tick all, the target ledger. #}
   <div class="sl-bar" role="region" aria-label="Write ticked SMS">
-    <p><b data-tick-count>{{ ticked|length }}</b> ticked{% if tick_all %}<span data-tick-all> · all matching SMS</span>{% elif total > 1 %} · <button class="lnk" name="all" value="1">Tick all {{ total }} matching</button>{% endif %} · <a class="lnk" href="{{ url() }}">Clear</a></p>
+    <p><b data-tick-count>{{ ticked|length }}</b> ticked{% if tick_all %}<span data-tick-all> · all matching SMS</span>{% elif total > 1 %} · <button class="lnk" name="all" value="1">Tick all {{ total }} matching</button>{% endif %} · <a class="lnk" href="{{ url() }}">Clear</a>{% if params.status == 'duplicate' %} · <span class="mutd">Tick all, then Preview delete</span>{% endif %}</p>
     <span class="sl-to">Write to
       <span class="seg">
         {% for name, label in ledgers %}<label><input type="radio" name="to" value="{{ name }}"{% if target == name %} checked{% endif %}>{{ label }}</label>{% endfor %}

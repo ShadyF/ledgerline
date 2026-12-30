@@ -8,7 +8,7 @@ pipeline state. The matched rule comes from the stored parse, or is
 recomputed through the rule engine for legacy rows.
 """
 
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 import re
 from typing import Iterable, Optional
@@ -24,7 +24,7 @@ from app.db import db_session
 from app.models import LlmParse, Message, ParsedTransaction, Rule, Suggestion, Write
 from app.pipeline import categorize, manual_write
 from app.rules.engine import evaluate
-from app import ledger
+from app import config, ledger
 from app.web.inbox.keys import suggestion_key
 
 router = APIRouter()
@@ -221,6 +221,100 @@ GROUP_LIMIT = 50
 # Seconds between status refreshes while listed writes are queued.
 LIVE_SECONDS = 3
 
+# The fields the date range can apply to (#60): the receive time, or the
+# parsed transaction's date. Received is the default and rides as no param.
+DATE_FIELDS = {"received": "Received", "transaction": "Transaction"}
+DEFAULT_DATE_FIELD = "received"
+
+# The date presets: label and how many days back from today they start.
+PRESETS = [("Last 7 days", 7), ("Last 30 days", 30)]
+
+
+def today() -> date:
+    """Today's calendar date in the app's local timezone; presets count
+    back from it."""
+    return datetime.now(config.local_tz()).date()
+
+
+def date_range(params: dict) -> dict:
+    """The date filter the ?date_from / ?date_to / ?date_field params ask for.
+
+    From and to are local calendar dates, both inclusive; either may be
+    left out. An unparsable date, or from after to, sets ``error`` and the
+    range is not applied. ``active`` is true for a valid range with at
+    least one bound, and whenever the field is Transaction.
+    """
+    # An unknown or missing field reads as the default, Received.
+    field = params.get("date_field") if params.get("date_field") in DATE_FIELDS else DEFAULT_DATE_FIELD
+    found = {"field": field, "start": None, "end": None, "error": None, "active": False}
+
+    # Parse each bound; any bad one refuses the whole range.
+    try:
+        if params.get("date_from"):
+            found["start"] = date.fromisoformat(params["date_from"])
+        if params.get("date_to"):
+            found["end"] = date.fromisoformat(params["date_to"])
+    except ValueError:
+        found.update(start=None, end=None, error="use dates like 2026-11-30")
+        return found
+
+    # From after to matches nothing by definition: refuse it rather than
+    # show an empty list that looks like missing data.
+    if found["start"] and found["end"] and found["start"] > found["end"]:
+        found.update(start=None, end=None, error="the From date is after the To date")
+        return found
+
+    # Picking Transaction filters even with no bounds: it drops SMS with no
+    # parsed date (#54).
+    found["active"] = bool(found["start"] or found["end"]) or field == "transaction"
+    return found
+
+
+def _filter_dates(query, dates: dict):
+    """The message query narrowed to a valid date range.
+
+    Received compares the stored receive time, a timezone-aware instant
+    (timestamptz), against local midnights converted to UTC, so a local
+    day maps to its exact 24 hours and To includes its whole day.
+    Transaction compares the parsed YYYY-MM-DD text, which sorts like a
+    date; the inner join drops SMS with no parsed transaction.
+    """
+    # Either bound may be missing; a missing one leaves that side open.
+    start, end = dates["start"], dates["end"]
+
+    # The parsed date is plain text, so ISO strings compare in date order.
+    if dates["field"] == "transaction":
+        query = query.join(ParsedTransaction, ParsedTransaction.message_id == Message.id)
+        if start:
+            query = query.filter(ParsedTransaction.date >= start.isoformat())
+        if end:
+            query = query.filter(ParsedTransaction.date <= end.isoformat())
+        return query
+
+    # Received: from local midnight of From to local midnight after To.
+    tz = config.local_tz()
+    if start:
+        query = query.filter(Message.received_at >= _utc_midnight(start, tz))
+    if end:
+        query = query.filter(Message.received_at < _utc_midnight(end + timedelta(days=1), tz))
+    return query
+
+
+def _utc_midnight(day: date, tz) -> datetime:
+    """The UTC instant at which ``day`` starts in the local timezone."""
+    return datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc)
+
+
+def presets(params: dict) -> list[tuple[str, str]]:
+    """Each preset's label and the /sms URL it opens: the current filters
+    and date field with from = today - N and to = today."""
+    # Every preset counts back from the same local today.
+    now = today()
+    return [
+        (label, page_url(params, date_from=(now - timedelta(days=days)).isoformat(), date_to=now.isoformat()))
+        for label, days in PRESETS
+    ]
+
 
 def ledger_state(
     message_status: str, write: Optional[Write], rule: Optional[Rule], name: str
@@ -292,10 +386,12 @@ def ledger_rows(
     sender: Optional[str],
     stage: Optional[str],
     only: Optional[list[int]] = None,
+    dates: Optional[dict] = None,
 ) -> list[dict]:
-    """Every SMS the sender and stage filters keep, newest first, with its
-    state in each ledger column, as plain dicts. ``only`` limits the rows
-    to those message ids (the live status refresh).
+    """Every SMS the sender, stage and date filters keep, newest first,
+    with its state in each ledger column, as plain dicts. ``only`` limits
+    the rows to those message ids (the live status refresh); ``dates`` is
+    a date_range() and applies only when active.
 
     The ledger states mix write rows with the rule's current accounts, so
     they are worked out here rather than in SQL.
@@ -311,6 +407,8 @@ def ledger_rows(
         query = query.filter(Message.status == stage)
     if only is not None:
         query = query.filter(Message.id.in_(only))
+    if dates and dates["active"]:
+        query = _filter_dates(query, dates)
     messages = query.order_by(Message.received_at.desc(), Message.id.desc()).all()
     ids = [m.id for m in messages]
 
@@ -802,7 +900,21 @@ def _render_page(
 
         # Each ledger column filter keeps only the states it names.
         filters = {name: params[name] for name in names if params.get(name) in LEDGER_STATES}
-        rows = ledger_rows(session, names, params.get("sender"), params.get("status"))
+
+        # The date range narrows the full match set before the display cap,
+        # so the counts and Tick all honour it; a refused range is ignored.
+        dates = date_range(params)
+        pool = ledger_rows(session, names, params.get("sender"), None, dates=dates)
+
+        # The Parse select's duplicate count honours every other filter but
+        # its own, so it equals what Tick all takes under that filter (#61).
+        duplicates = sum(1 for row in pool if row["status"] == "duplicate" and _keeps(row, filters))
+
+        # Then the Parse filter, and the ledger columns' own filters. The
+        # stage filter runs here, not in SQL, because the duplicate count
+        # above needs the pool before it.
+        stage = params.get("status")
+        rows = [row for row in pool if row["status"] == stage] if stage else pool
         counts = state_counts(rows, names, filters)
         kept = [row for row in rows if _keeps(row, filters)]
 
@@ -848,8 +960,12 @@ def _render_page(
             "total": len(kept),
             "senders": senders,
             "stages": STAGES,
+            "duplicates": duplicates,
             "params": params,
             "filters": filters,
+            "dates": dates,
+            "date_fields": DATE_FIELDS,
+            "presets": presets(params),
             "ledgers": [(name, LEDGER_LABELS[name]) for name in names],
             "active": active,
             "active_label": LEDGER_LABELS.get(active, active),
@@ -926,8 +1042,21 @@ def _message_id(value: Optional[str]) -> Optional[int]:
 
 def _filters(source) -> dict:
     """The filter and open-row parameters from a query string or a form."""
+    # The plain filters, then the date filter in its URL form.
     keys = ("sender", "status", ledger.SECURO, ledger.SURE, "sms")
-    return {key: source.get(key) or None for key in keys}
+    params = {key: source.get(key) or None for key in keys}
+    params.update(_date_params(source.get("date_from"), source.get("date_to"), source.get("date_field")))
+    return params
+
+
+def _date_params(date_from: Optional[str], date_to: Optional[str], date_field: Optional[str]) -> dict:
+    """The date filter params as they ride in URLs. Received is the
+    default field, so it rides as no param and never counts as a filter."""
+    return {
+        "date_from": date_from or None,
+        "date_to": date_to or None,
+        "date_field": date_field if date_field in DATE_FIELDS and date_field != DEFAULT_DATE_FIELD else None,
+    }
 
 
 @router.get("/sms")
@@ -943,9 +1072,13 @@ def sms_page(
     to: str | None = None,
     step: str | None = None,
     write: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    date_field: str | None = None,
 ):
     # The filters ride in the query string; ?sms= opens one row's detail.
     params = {"sender": sender, "status": status, ledger.SECURO: securo, ledger.SURE: sure, "sms": sms}
+    params.update(_date_params(date_from, date_to, date_field))
 
     # The ticks, the bar's ledger and the open step ride along with them.
     pick = {"ids": _ids(ids), "all": tick_all, "to": to, "step": step, "write": write}
@@ -1001,6 +1134,9 @@ def sms_live(
     securo: str | None = None,
     sure: str | None = None,
     sms: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    date_field: str | None = None,
 ):
     """The status cells of listed SMS whose writes were queued, and the open
     row's ledger cards named in ``led`` (#45), swapped in place as their
@@ -1008,6 +1144,7 @@ def sms_live(
     ticks, the open row and the scroll position stay as they are."""
     # The filters and the open row ride along only for a card refresh.
     params = {"sender": sender, "status": status, ledger.SECURO: securo, ledger.SURE: sure, "sms": sms}
+    params.update(_date_params(date_from, date_to, date_field))
     wanted = _ids(ids)
     opened = _ids([sms or ""])
 
