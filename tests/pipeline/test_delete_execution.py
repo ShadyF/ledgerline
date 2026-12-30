@@ -247,3 +247,60 @@ def test_an_sms_already_gone_is_reported(sure, db_session):
 
     assert not result.deleted
     assert result.gone
+
+
+def test_a_refused_key_stops_sure_calls_for_the_rest_of_the_batch(sure, db_session):
+    first, second = _sms(db_session, day=1), _sms(db_session, day=2)
+    _in_sure(sure, db_session, first)
+    _in_sure(sure, db_session, second)
+    first_id, second_id = first.id, second.id
+    sure.fail_deletes_status = 403
+
+    results = _by_id(manual_delete.execute([first_id, second_id], delete_sure=True))
+
+    # One refused call; the second SMS never reaches Sure and stays.
+    assert len(sure.deletes) == 1
+    assert not results[second_id].deleted
+    assert "refused the key" in results[second_id].reason
+    assert _stored(db_session, first_id) and _stored(db_session, second_id)
+
+
+def test_a_failed_local_delete_after_sure_retries_as_local_only(sure, db_session, monkeypatch):
+    m = _sms(db_session)
+    _in_sure(sure, db_session, m)
+    message_id = m.id
+
+    # The local delete fails once, after Sure already deleted its copy.
+    from sqlalchemy.exc import OperationalError
+    real = manual_delete.sql_delete
+    calls = []
+
+    def failing(model):
+        calls.append(model)
+        if len(calls) == 1:
+            raise OperationalError("DELETE", {}, Exception("synthetic deadlock"))
+        return real(model)
+
+    monkeypatch.setattr(manual_delete, "sql_delete", failing)
+    [first] = manual_delete.execute([message_id], delete_sure=True)
+
+    # The row stays and the result says why, with no 500.
+    assert not first.deleted and "Ledgerline delete failed" in first.reason
+    assert _stored(db_session, message_id)
+
+    # Sure no longer holds it, so the retry is local-only, not a 404.
+    [again] = manual_delete.execute([message_id], delete_sure=True)
+    assert again.deleted
+    assert sure.deletes == [sure.deletes[0]]
+
+
+def test_a_failed_write_that_may_have_reached_sure_warns(sure, db_session):
+    m = _sms(db_session)
+    db_session.add(Write(message_id=m.id, ledger=SURE, status="dead", attempts=3,
+                         error_kind="timeout", last_error="timed out"))
+    db_session.commit()
+
+    [result] = manual_delete.execute([m.id], delete_sure=True)
+
+    assert result.deleted
+    assert any("may have reached Sure" in w for w in result.warnings)

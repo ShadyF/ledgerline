@@ -10,6 +10,7 @@ between parse and write cannot change what a retry sends. Enqueueing
 happens after commit so the worker never sees an uncommitted row.
 """
 
+import logging
 from typing import Optional
 
 import redis
@@ -25,6 +26,8 @@ from app.web.inbox import keys
 from app.models import LlmParse, Message, ParsedTransaction, Rule, Suggestion, Write
 from app.rules.engine import Transaction, evaluate, find_transaction, trial
 from app.ledger import LedgerAuthError, LedgerRejectedError
+
+log = logging.getLogger(__name__)
 
 # Spec #11: jobs retry three times with backoff, then dead-letter. RQ Retry(3)
 # gives one initial attempt plus three retries; the fourth failure marks the
@@ -719,6 +722,13 @@ def write_message(
         if write.status in ("succeeded", "dead", "discarded"):
             return
 
+        # Hold the SMS before this session touches its write row (#58): a
+        # delete locks the SMS first and then its writes through the
+        # cascade, so taking the locks in the same order cannot deadlock.
+        # A delete since the job started leaves nothing to write.
+        if _message_gone(session, message_id):
+            return
+
         # A manual or bulk write whose payee memory knew no category gets
         # one LLM pick from that ledger's list before its first attempt
         # (ADR 0001). It runs here, not at the click, so a bulk confirm
@@ -764,9 +774,7 @@ def write_message(
             .with_entities(Write.ledger_transfer_leg_id)
         }
 
-        # A delete since the job started leaves nothing to write (#58).
-        if _message_gone(session, message_id):
-            return
+        # The SMS lock taken above holds until this commit.
         session.commit()
 
     if transaction is None:
@@ -970,10 +978,17 @@ def _record_success(
     # Written is per ledger (ADR 0001): the message status stays the
     # pipeline stage, and the SMS list reads Written from this row.
     with db_session() as session:
-        # The SMS was deleted during the ledger call (#58): record nothing.
+        # The SMS was deleted during the ledger call (#58): record nothing,
+        # but log the ids so the owner can find the orphan in the ledger.
         write = _ledger_write(session, message_id, ledger_name)
         if write is None:
+            log.warning(
+                "SMS %s was deleted during its %s write; the ledger kept %s%s",
+                message_id, ledger_name, txn_id, f" and {leg_id}" if leg_id else "",
+            )
             return
+
+        # The write is done: store the ledger's ids.
         write.status = "succeeded"
         write.ledger_transaction_id = txn_id
         write.ledger_transfer_leg_id = leg_id

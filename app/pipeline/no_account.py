@@ -98,6 +98,8 @@ def refuse(session, message_id: int, ledger_name: str, label: str) -> Optional[i
     # The SMS was deleted while its job ran (#58): nothing to refuse.
     if write is None:
         return None
+
+    # The rule the parse matched, locked while the refusal is recorded.
     rule_id = write.parsed.rule_id if write.parsed is not None else None
     rule = session.get(Rule, rule_id, with_for_update=True) if rule_id is not None else None
 
