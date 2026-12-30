@@ -69,7 +69,7 @@
   });
   query.addEventListener("change", function () { if (!window.__theme.stored()) paint(); });
   document.addEventListener("change", function (event) {
-    var select = event.target.closest(".filters select");
+    var select = event.target.closest(".filters select, .filters [data-autosubmit]");
     if (select) select.form.requestSubmit();
   });
   paint();

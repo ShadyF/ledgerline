@@ -594,6 +594,10 @@ input, textarea { font: inherit; color: inherit; }
 .sl-tools label { flex-direction: row; }
 .sl-hf select, .sl-tools select { width: auto; }
 .sl-hf select { width: 100%; }
+/* The date filter (#60): from/to, presets and the field toggle on one line. */
+.sl-dates { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; font-size: .8125rem; }
+.sl-dates input[type="date"] { width: auto; }
+.sl-derr { flex-basis: 100%; margin: 0; }
 .mutd { color: var(--mut); }
 .lnk { color: var(--blu); }
 .lnk:hover { text-decoration: underline; }
