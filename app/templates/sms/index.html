@@ -108,9 +108,10 @@
       </span>
     </span>
     <button class="btn pri" name="step" value="preview">Preview write<svg class="i" aria-hidden="true"><use href="#i-out"/></svg></button>
+    <button class="btn" name="step" value="delete">Preview delete<svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></button>
   </div>
 
-  {% if bulk %}{% include "sms/_preview.html" %}{% elif result and result.origin == 'bulk' %}{% include "sms/_result.html" %}{% endif %}
+  {% if deleting %}{% include "sms/_delete_preview.html" %}{% elif bulk %}{% include "sms/_preview.html" %}{% elif result and result.origin == 'bulk' %}{% include "sms/_result.html" %}{% endif %}
 </form>
 {# The confirm forms sit outside the list form: their fields never mix
    with the ticks and the bar's ledger. #}
@@ -128,6 +129,15 @@
   <input type="hidden" name="to" value="{{ confirm_ledger }}">
   <input type="hidden" name="origin" value="card">
   <input type="hidden" name="write_ids" value="{{ detail.id }}">
+</form>
+{% endif %}
+{# The delete confirm (#57) posts the SMS ids to /sms/delete (#59); the
+   drawer's Sure box joins it through form="sl-del". #}
+{% if deleting %}
+<form id="sl-del" method="post" action="/sms/delete" hx-push-url="false" hidden>
+  {{ k.filter_fields(params) }}
+  <input type="hidden" name="origin" value="{{ deleting.origin }}">
+  {% for id in deleting.ids %}<input type="hidden" name="delete_ids" value="{{ id }}">{% endfor %}
 </form>
 {% endif %}
 {# Status cells of queued writes refresh in place until their jobs end. #}
