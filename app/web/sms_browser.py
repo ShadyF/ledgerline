@@ -790,9 +790,11 @@ def preview(session: Session, rows: dict[int, dict], ids: list[int], target: str
     }
 
 
-def delete_preview(rows: dict[int, dict], outcomes: list[manual_delete.Outcome]) -> dict:
+def delete_preview(rows: dict[int, dict], outcomes: list[manual_delete.Outcome], origin: str) -> dict:
     """The delete confirm drawer (#57): what deleting the SMS would do,
     counted per outcome and per pipeline stage, grouped by reason.
+    ``origin`` names where it opened: a row's detail ("card") or the tick
+    bar ("bulk").
 
     Each group lists its first SMS with the plan's per-row detail (the
     Sure ids a ticked box deletes, original or not, warnings).
@@ -815,6 +817,7 @@ def delete_preview(rows: dict[int, dict], outcomes: list[manual_delete.Outcome])
     # The confirm's checkboxes and banners come from the whole set.
     counts = manual_delete.counts(outcomes)
     return {
+        "origin": origin,
         "ids": [o.message_id for o in outcomes],
         "counts": counts,
         "statuses": manual_delete.status_counts(outcomes),
@@ -869,17 +872,15 @@ def _render_page(
         # delete, or one SMS from its row detail, which may sit outside
         # the filtered list. An id that is not a stored SMS opens nothing.
         deleting = None
-        one = pick.get("delete")
-        if one is not None:
-            found = ledger_rows(session, names, None, None, only=[one])
-            outcomes = manual_delete.plan(session, [one])
+        single_delete = pick.get("delete")
+        if single_delete is not None:
+            found = ledger_rows(session, names, None, None, only=[single_delete])
+            outcomes = manual_delete.plan(session, [single_delete])
             if outcomes:
-                deleting = delete_preview({row["id"]: row for row in found}, outcomes)
-                deleting["origin"] = "card"
+                deleting = delete_preview({row["id"]: row for row in found}, outcomes, "card")
         elif pick.get("step") == "delete" and ticked:
             outcomes = manual_delete.plan(session, ticked)
-            deleting = delete_preview({row["id"]: row for row in kept}, outcomes)
-            deleting["origin"] = "bulk"
+            deleting = delete_preview({row["id"]: row for row in kept}, outcomes, "bulk")
 
         # The open row's detail; an id that is not a stored SMS is a 404.
         detail = row_detail(session, selected, names) if selected else None
@@ -1009,10 +1010,10 @@ def sms_page(
 
     # The ticks, the bar's ledger and the open step ride along with them;
     # ?delete= opens the delete drawer for one SMS.
-    one = _ids([delete or ""])
+    single_delete = _ids([delete or ""])
     pick = {
         "ids": _ids(ids), "all": tick_all, "to": to, "step": step, "write": write,
-        "delete": one[0] if one else None,
+        "delete": single_delete[0] if single_delete else None,
     }
     return _render_page(request, params, _message_id(sms), pick)
 

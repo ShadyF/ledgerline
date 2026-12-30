@@ -81,6 +81,8 @@ def test_never_written_and_duplicate_are_local_only(db_session):
     assert {p.kind for p in plans.values()} == {manual_delete.LOCAL}
     assert all(p.sure_ids == () for p in plans.values())
     assert plans[dup.id].reason == "Duplicate: stored, never written"
+    assert plans[never.id].reason == "Not in Sure"
+    assert plans[dead.id].reason == "The Sure write failed: nothing in Sure"
 
 
 def test_pending_sure_write_blocks_only_the_sure_delete(db_session):

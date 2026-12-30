@@ -60,6 +60,7 @@ class Outcome:
 
 def outcome(message: Message, sure: Optional[Write], securo: Optional[Write]) -> Outcome:
     """What a delete can do for one SMS, from its Sure and Securo writes."""
+    # Start from a local-only delete; the Sure write below may change it.
     item = Outcome(
         message_id=message.id,
         status=message.status,
@@ -87,6 +88,8 @@ def outcome(message: Message, sure: Optional[Write], securo: Optional[Write]) ->
     if sure is None or sure.status != "succeeded" or not sure.ledger_transaction_id:
         if message.status != "parsed":
             item.reason = STAGE_REASONS.get(message.status, "Not parsed")
+        elif sure is not None and sure.status == "dead":
+            item.reason = "The Sure write failed: nothing in Sure"
         return item
 
     # A Sure delete needs the key.
@@ -111,6 +114,7 @@ def plan(session: Session, message_ids: Iterable[int]) -> list[Outcome]:
 
     Ids that name no stored SMS are dropped.
     """
+    # Each SMS once, in id order; nothing ticked plans nothing.
     ids = sorted(set(message_ids))
     if not ids:
         return []
@@ -140,5 +144,6 @@ def status_counts(outcomes: list[Outcome]) -> dict[str, int]:
 
 def _in_chunks(session: Session, model, column, ids: list[int], size: int = 500):
     """Rows of ``model`` whose ``column`` is in ``ids``, a chunk per query."""
+    # One query per chunk keeps each under the database's parameter limit.
     for start in range(0, len(ids), size):
         yield from session.query(model).filter(column.in_(ids[start:start + size]))
