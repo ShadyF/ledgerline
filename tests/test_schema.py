@@ -140,5 +140,6 @@ def test_deleting_a_message_through_the_orm_removes_its_children(db_session):
     db_session.commit()
     db_session.expunge_all()
 
+    # No child row of any kind is left behind.
     for model in (Write, ParsedTransaction, LlmParse, Suggestion):
         assert db_session.query(model).count() == 0

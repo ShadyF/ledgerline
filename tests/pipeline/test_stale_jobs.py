@@ -58,6 +58,7 @@ class FakeLedger:
         return [{"id": "cat-1", "name": "Groceries"}], [{"id": "acct-1", "name": "Main"}]
 
     def write(self, transaction, message_id, check_existing, claimed):
+        # Record the call, then run the test's hook as if mid-request.
         self.writes.append(message_id)
         if self.during_write is not None:
             self.during_write()
@@ -76,6 +77,8 @@ def fake_ledger(monkeypatch):
 def events(monkeypatch):
     """Every notification and enqueue the jobs try; a stale job sends none."""
     sent = []
+
+    # Each notification event appends its own name.
     for name in (
         "event_dead_letter", "event_unparsed", "event_suggestion_waiting",
         "event_format_variation", "event_no_account",
@@ -83,6 +86,8 @@ def events(monkeypatch):
         monkeypatch.setattr(
             jobs.notify, name, lambda *args, _name=name, **kwargs: sent.append(_name)
         )
+
+    # A queued write and an auth episode start count as deliveries too.
     monkeypatch.setattr(jobs, "enqueue_write", lambda *args, **kwargs: sent.append("enqueue"))
     monkeypatch.setattr(jobs.auth_episode, "notify_start", lambda *a: sent.append("auth"))
     return sent
@@ -125,6 +130,7 @@ def test_parse_skips_its_commit_when_the_sms_is_deleted_during_the_parse(
     ))
     message_id = _store_message(db_session)
 
+    # The category step deletes the SMS, then settles on a category.
     def delete_then_settle(session, message, txn, ledger_name="securo"):
         delete_sms(message_id)
         txn.category_id = "cat-1"
@@ -265,11 +271,13 @@ def test_failed_write_of_a_deleted_sms_neither_retries_nor_notifies(
     assert events == []
 
 
-def test_llm_parse_ends_quietly_when_the_sms_is_deleted_before_the_prompt(
+def test_llm_parse_ends_quietly_when_the_sms_is_deleted_while_the_lists_load(
     db_session, monkeypatch, delete_sms, events, llm_provider, fake_ledger
 ):
-    # The SMS goes while the ledger lists load, before the prompt reads it.
+    # The SMS goes while the ledger lists load, so building the prompt
+    # finds the row gone; the LLM would answer if it were asked.
     message_id = _store_message(db_session)
+    monkeypatch.setattr(app.pipeline.llm, "chat", lambda provider, messages: LLM_ANSWER)
     lists = fake_ledger.reference_lists
 
     def delete_then_list():

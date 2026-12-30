@@ -510,6 +510,9 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
         parse.error_kind = "no_provider"
         parse.status = "dead"
         message.status = "unparsed"
+
+        # A deleted SMS (#58) gets no dead letter; its id is read under the
+        # re-check's lock, before the commit expires the row.
         if _message_gone(session, message_id):
             return
         parse_id = parse.id
@@ -548,6 +551,8 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
         parse.status = "dead"
         parse.ledger = target
         message.status = "unparsed"
+
+        # A deleted SMS (#58) records nothing and starts no auth episode.
         if _message_gone(session, message_id):
             return
         session.commit()
@@ -589,8 +594,8 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
     # A regex that misses its own SMS gets one corrected ask before the
     # owner sees it, so the suggestion pane rarely opens on a dead end. The
     # ask runs before the re-check below, so no row lock waits on the LLM.
-    suggests = kind != "declined" and verdict is not None and kind is not None
-    if suggests:
+    needs_suggestion = kind != "declined" and verdict is not None and kind is not None
+    if needs_suggestion:
         proposed_regex = _self_checked_regex(
             provider, message, rules, categories, accounts, fields, source.label
         )
@@ -612,7 +617,7 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
         # notification (#15). The parse row keeps the LLM output for tracing.
         message.status = "skipped_declined"
         session.commit()
-    elif not suggests:
+    elif not needs_suggestion:
         # The LLM could not parse the message (verdict unparseable, or no
         # transaction kind): stored and never written (spec #11 flow step 5).
         message.status = "unparsed"
@@ -631,6 +636,9 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
         )
         session.add(suggestion)
         message.status = "suggestion"
+
+        # The flush gives the suggestion its id before the commit expires
+        # the row, so the notification never reads it back.
         session.flush()
         suggestion_id = suggestion.id
         session.commit()
@@ -798,8 +806,9 @@ def write_message(
         return
 
     # Re-fetch the SMS right before the ledger call (#58, design #52): an
-    # SMS the owner deleted meanwhile is never sent. No lock is held over
-    # the call, so a delete during it still wins; the result is dropped.
+    # SMS the owner deleted before this check is never sent. No lock is
+    # held over the call, so a delete after the check still removes the
+    # SMS; the ledger result is then dropped and may remain in the ledger.
     with db_session() as session:
         if _message_gone(session, message_id):
             return

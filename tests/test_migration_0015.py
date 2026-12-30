@@ -62,10 +62,14 @@ def fresh_db(database_url):
 def _store_sms_with_children(engine, body: str) -> int:
     """One synthetic SMS with a row in every child table; returns its id."""
     with engine.begin() as conn:
+        # The SMS itself.
         message_id = conn.execute(text(
             "INSERT INTO messages (sender, body, body_hash, status, received_at) "
             "VALUES ('BANK-A', :b, :h, 'suggestion', now()) RETURNING id"
         ), {"b": body, "h": f"hash-{body}"}).scalar()
+
+        # Its direct children: a ledger write, the parsed transaction and
+        # the LLM parse.
         conn.execute(text(
             "INSERT INTO writes (message_id, ledger, status, attempts) "
             "VALUES (:m, 'securo', 'succeeded', 1)"
@@ -77,6 +81,8 @@ def _store_sms_with_children(engine, body: str) -> int:
         parse_id = conn.execute(text(
             "INSERT INTO llm_parses (message_id, attempts) VALUES (:m, 1) RETURNING id"
         ), {"m": message_id}).scalar()
+
+        # The grandchild: a suggestion hangs off the LLM parse.
         conn.execute(text(
             "INSERT INTO suggestions (parse_id, proposed_regex, suggested_type, status) "
             "VALUES (:p, 'synthetic (?P<amount>\\d+)', 'outflow', 'pending')"
@@ -85,6 +91,7 @@ def _store_sms_with_children(engine, body: str) -> int:
 
 
 def _child_counts(engine) -> dict[str, int]:
+    # Row count per child table, read on a fresh connection.
     with engine.connect() as conn:
         return {
             table: conn.execute(text(f"SELECT count(*) FROM {table}")).scalar()
