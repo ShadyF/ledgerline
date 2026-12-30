@@ -183,6 +183,7 @@ class SureLedger:
         episode), LedgerRejectedError on a 404 or 422, and LedgerError on
         any other failure.
         """
+        # The configured client; an unset Sure fails here, before any call.
         client = lists.client()
 
         # The account leg goes first. A failure here leaves both legs in

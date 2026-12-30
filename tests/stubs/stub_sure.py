@@ -202,17 +202,20 @@ def make_sure_app(state: SureStubState) -> FastAPI:
 
     @app.delete("/api/v1/transactions/{transaction_id}")
     async def delete_transaction(request: Request, transaction_id: str):
-        # Record the id, then answer like Sure's destroy: a write scope is
-        # needed, a scripted status wins, an unknown id answers 404, and a
-        # success answers 200 with Sure's message.
+        # Record the id, then answer like Sure's destroy: a refused key
+        # answers 401/403 before anything else.
         state.deletes.append(transaction_id)
         if (denied := refused(request)) is not None:
             return denied
+
+        # A delete needs the write scope, as Sure's ensure_write_scope.
         if "read_write" not in state.scopes:
             return JSONResponse(
                 {"error": "insufficient_scope", "message": "This action requires the 'write' scope"},
                 status_code=403,
             )
+
+        # A scripted failure for every delete or for this id wins next.
         status = state.fail_deletes_status or state.fail_delete_ids.get(transaction_id)
         if status:
             return JSONResponse({"error": "validation_failed"}, status_code=status)
@@ -222,6 +225,8 @@ def make_sure_app(state: SureStubState) -> FastAPI:
         if key is None:
             return JSONResponse({"error": "not_found", "message": "Transaction not found"}, status_code=404)
         del state.transactions[key]
+
+        # Sure answers 200 with a message; the knob drops the body.
         if state.empty_delete_body:
             return Response(status_code=200)
         return {"message": "Transaction deleted successfully"}

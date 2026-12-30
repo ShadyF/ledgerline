@@ -13,7 +13,7 @@ import pytest
 
 import app.ledger
 import app.sure.client
-from app.ledger import SURE, LedgerError, LedgerRejectedError
+from app.ledger import SURE, LedgerAuthError, LedgerError, LedgerRejectedError
 from app.pipeline import auth_episode
 from app.rules.engine import Transaction
 from app.sure.client import SureAuthError, SureClient, SureError, SureRejectedError
@@ -70,7 +70,8 @@ def client(stub_server) -> SureClient:
 
 def written(sure, message_id: int, **overrides):
     # Store one transaction (or a transfer pair) in the stub the normal
-    # way, so the delete targets real stub ids.
+    # way, so the delete targets real stub ids. Taking the `sure` fixture
+    # makes every caller configure Sure first.
     return app.ledger.get(SURE).write(txn(**overrides), message_id, False, set())
 
 
@@ -150,6 +151,18 @@ def test_an_empty_success_body_still_counts_as_deleted(sure, stub_server):
     assert sure.transactions == {}
 
 
+def test_a_success_with_a_non_json_body_is_malformed(sure, stub_server, monkeypatch):
+    # A proxy page answering 200 is not proof of a delete, so it fails.
+    monkeypatch.setattr(
+        app.sure.client.httpx,
+        "request",
+        lambda *a, **k: app.sure.client.httpx.Response(200, text="<html>proxy</html>"),
+    )
+
+    with pytest.raises(SureError, match="invalid JSON"):
+        client(stub_server).delete_transaction("20000000-0000-4000-8000-000000000001")
+
+
 # --- the ledger delete ---
 
 
@@ -199,6 +212,35 @@ def test_a_failed_second_leg_names_the_deleted_first_leg(sure):
     assert caught.value.deleted_leg == result.transaction_id
     remaining = [t["id"] for t in sure.transactions.values()]
     assert remaining == [result.transfer_leg_id]
+
+
+def test_a_refused_second_leg_names_the_deleted_first_leg_and_marks_the_episode(sure):
+    result = written(sure, 41, to_account_id=DESTINATION)
+    sure.fail_delete_ids = {result.transfer_leg_id: 403}
+
+    with pytest.raises(LedgerAuthError) as caught:
+        app.ledger.get(SURE).delete(result.transaction_id, result.transfer_leg_id)
+
+    # The refusal is an auth error for the caller's episode handling, and
+    # it still names the account leg Sure already deleted.
+    assert caught.value.deleted_leg == result.transaction_id
+    assert auth_episode.started(SURE) is not None
+
+
+def test_a_retry_after_a_one_leg_delete_fails_on_the_missing_leg(sure):
+    result = written(sure, 41, to_account_id=DESTINATION)
+    sure.fail_delete_ids = {result.transfer_leg_id: 500}
+    with pytest.raises(LedgerError):
+        app.ledger.get(SURE).delete(result.transaction_id, result.transfer_leg_id)
+
+    # A retry meets a 404 on the deleted account leg: per #52 a 404 is a
+    # failure, so the call stops there and the caller keeps its row.
+    sure.fail_delete_ids = {}
+    with pytest.raises(LedgerRejectedError) as caught:
+        app.ledger.get(SURE).delete(result.transaction_id, result.transfer_leg_id)
+
+    assert caught.value.status == 404
+    assert [t["id"] for t in sure.transactions.values()] == [result.transfer_leg_id]
 
 
 def test_deleting_does_not_change_a_later_write(sure):

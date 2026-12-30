@@ -116,9 +116,10 @@ class SureClient:
 
     def delete(self, path: str) -> dict:
         """One DELETE under the base URL; the JSON object Sure answered, or
-        an empty one. Any 2xx means the record is gone, so an empty body is
-        a success here: failing it would keep a local row whose ledger copy
-        no longer exists, and every retry would then meet a 404."""
+        an empty one when Sure sent no body. A 2xx with no body still means
+        the record is gone: failing it would keep the local Ledger write
+        whose Sure copy no longer exists, and every retry would meet a 404.
+        A 2xx with a body that is not a JSON object stays malformed."""
         return self._request("DELETE", path, allow_empty=True)
 
     def _request(self, method: str, path: str, allow_empty: bool = False, **kwargs) -> dict:
@@ -180,12 +181,15 @@ class SureClient:
         if status >= 400:
             raise SureError(f"{method} {path}: HTTP {status}", status=status, payload=detail)
 
-        # A success must carry a JSON object; anything else is malformed. A
-        # delete may answer with no body at all (see delete).
+        # A delete may answer with no body at all (see delete); only a truly
+        # empty body counts, so a misrouted HTML page is still malformed.
+        if allow_empty and not response.content.strip():
+            auth_episode.clear(SURE, wrote=True)
+            return {}
+
+        # A success must carry a JSON object; anything else is malformed.
         if not isinstance(payload, dict) or not payload:
-            if not allow_empty:
-                raise SureError(f"{method} {path}: invalid JSON response", status=status)
-            payload = {}
+            raise SureError(f"{method} {path}: invalid JSON response", status=status)
 
         # Sure answered with the key accepted: its auth episode is over. A
         # read does not end a read-only key's episode (auth_episode.clear).
