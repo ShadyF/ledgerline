@@ -108,7 +108,9 @@ class ParsedTransaction(Base):
     __tablename__ = "parsed_transactions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"), unique=True)
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), unique=True
+    )
     # A deleted rule nulls the pointer; the parsed transaction still stands.
     rule_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("rules.id", ondelete="SET NULL")
@@ -136,7 +138,7 @@ class Write(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"))
+    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
     # The ledger key, e.g. "securo" or "sure" (app.ledger).
     ledger: Mapped[str] = mapped_column(Text)
     # The ledger fields, fixed when the write is requested: a retry resends
@@ -207,7 +209,9 @@ class LlmParse(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # One parse row per message: the LLM output for that SMS.
-    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"), unique=True)
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), unique=True
+    )
     provider: Mapped[Optional[str]] = mapped_column(Text)
     # The LLM answer as JSON; shape per the contract in app/llm.py.
     parsed: Mapped[Optional[dict]] = mapped_column(JSON)
@@ -233,7 +237,7 @@ class Suggestion(Base):
     __tablename__ = "suggestions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    parse_id: Mapped[int] = mapped_column(ForeignKey("llm_parses.id"))
+    parse_id: Mapped[int] = mapped_column(ForeignKey("llm_parses.id", ondelete="CASCADE"))
     proposed_regex: Mapped[str] = mapped_column(Text)
     # Securo account id; null when the LLM proposed nothing that fits, the
     # owner picks at approval (spec #11). Never a literal in code or docs.
