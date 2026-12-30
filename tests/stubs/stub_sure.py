@@ -4,7 +4,8 @@ Mirrors the Sure API endpoints the client reads (we-promise/sure,
 app/controllers/api/v1): the paginated account and category lists
 (``{accounts|categories, pagination}``, per_page clamped to 1..100 with a
 default of 25), the usage endpoint that reports the API key's scopes, and
-the transaction create with its nature sign and external_id dedupe.
+the transaction create with its nature sign and external_id dedupe, and
+the transaction delete (200 with a message, 404 for an unknown id).
 Auth is the X-Api-Key header; a wrong key answers 401 like Sure. Synthetic
 data only: the repo is public.
 """
@@ -12,7 +13,7 @@ data only: the repo is public.
 import asyncio
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 
 class SureStubState:
@@ -52,6 +53,17 @@ class SureStubState:
         self.fail_posts_headers: dict = {}
         # Seconds every create sleeps before answering (timeouts).
         self.post_delay = 0.0
+        # Creates so far; each new transaction's id counts from it, so an id
+        # is never reused after a delete.
+        self.created = 0
+        # Every transaction id a DELETE named, in order.
+        self.deletes: list[str] = []
+        # When set, every delete answers this HTTP status.
+        self.fail_deletes_status = None
+        # Per-id scripted delete statuses, e.g. {"<id>": 422}.
+        self.fail_delete_ids: dict[str, int] = {}
+        # When true, a successful delete answers 200 with no JSON body.
+        self.empty_delete_body = False
 
     def calls_to(self, path: str) -> list[dict]:
         return [params for called, params in self.calls if called == path]
@@ -176,8 +188,9 @@ def make_sure_app(state: SureStubState) -> FastAPI:
             amount = -abs(amount)
         elif nature in ("expense", "outflow"):
             amount = abs(amount)
+        state.created += 1
         stored = {
-            "id": f"20000000-0000-4000-8000-{len(state.transactions) + 1:012d}",
+            "id": f"20000000-0000-4000-8000-{state.created:012d}",
             "amount": amount,
             "name": fields.get("name"),
             "category_id": fields.get("category_id"),
@@ -186,6 +199,32 @@ def make_sure_app(state: SureStubState) -> FastAPI:
         }
         state.transactions[key if fields.get("external_id") else (stored["id"],)] = stored
         return JSONResponse(stored, status_code=201)
+
+    @app.delete("/api/v1/transactions/{transaction_id}")
+    async def delete_transaction(request: Request, transaction_id: str):
+        # Record the id, then answer like Sure's destroy: a write scope is
+        # needed, a scripted status wins, an unknown id answers 404, and a
+        # success answers 200 with Sure's message.
+        state.deletes.append(transaction_id)
+        if (denied := refused(request)) is not None:
+            return denied
+        if "read_write" not in state.scopes:
+            return JSONResponse(
+                {"error": "insufficient_scope", "message": "This action requires the 'write' scope"},
+                status_code=403,
+            )
+        status = state.fail_deletes_status or state.fail_delete_ids.get(transaction_id)
+        if status:
+            return JSONResponse({"error": "validation_failed"}, status_code=status)
+
+        # Find the stored transaction by its id; it may sit under any key.
+        key = next((k for k, t in state.transactions.items() if t["id"] == transaction_id), None)
+        if key is None:
+            return JSONResponse({"error": "not_found", "message": "Transaction not found"}, status_code=404)
+        del state.transactions[key]
+        if state.empty_delete_body:
+            return Response(status_code=200)
+        return {"message": "Transaction deleted successfully"}
 
     @app.get("/api/v1/usage")
     async def usage(request: Request):
