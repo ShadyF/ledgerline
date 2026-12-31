@@ -111,3 +111,36 @@ def test_hint_shows_only_with_the_duplicate_filter(client, db_session):
     # The bar shows with the hint before anything is ticked.
     assert re.search(r'id="sms-page" class="sl[^"]*\bsl-duplicate\b', on)
     assert "sl-duplicate" not in off
+
+
+def test_count_under_another_stage_still_honours_the_other_filters(client, db_session):
+    _seed(db_session)
+
+    html = client.get("/sms", params={"status": "unparsed", "sender": "BANK-A", "date_from": "2026-11-05"}).text
+
+    assert _duplicate_option(html) == "Duplicate (2)"
+
+
+def test_a_stage_filter_loads_only_that_stage_and_the_duplicates(client, db_session, monkeypatch):
+    # The page must not read every SMS to count duplicates: under a stage
+    # filter it loads that stage's SMS and the duplicates, nothing else.
+    import app.web.sms_browser as sms_browser
+
+    _seed(db_session)
+    for day in range(15, 25):
+        _sms(db_session, "BANK-C", "parsed", day)
+    db_session.commit()
+    loaded = []
+    real = sms_browser.ledger_rows
+
+    def spy(*args, **kwargs):
+        rows = real(*args, **kwargs)
+        loaded.extend(row["status"] for row in rows)
+        return rows
+
+    monkeypatch.setattr(sms_browser, "ledger_rows", spy)
+
+    client.get("/sms", params={"status": "unparsed"})
+
+    assert set(loaded) <= {"unparsed", "duplicate"}
+    assert "parsed" not in loaded

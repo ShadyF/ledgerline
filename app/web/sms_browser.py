@@ -948,17 +948,19 @@ def _render_page(
         # The date range narrows the full match set before the display cap,
         # so the counts and Tick all honour it; a refused range is ignored.
         dates = date_range(params)
-        pool = ledger_rows(session, names, params.get("sender"), None, dates=dates)
+        stage = params.get("status")
+        sender = params.get("sender")
+        rows = ledger_rows(session, names, sender, stage, dates=dates)
 
         # The Parse select's duplicate count honours every other filter but
         # its own, so it equals what Tick all takes under that filter (#61).
+        # With no stage or the duplicate stage picked, the rows above hold
+        # every duplicate; another stage loads the duplicates on their own,
+        # so the page never reads every SMS for the count.
+        pool = rows if not stage or stage == "duplicate" else ledger_rows(session, names, sender, "duplicate", dates=dates)
         duplicates = sum(1 for row in pool if row["status"] == "duplicate" and _keeps(row, filters))
 
-        # Then the Parse filter, and the ledger columns' own filters. The
-        # stage filter runs here, not in SQL, because the duplicate count
-        # above needs the pool before it.
-        stage = params.get("status")
-        rows = [row for row in pool if row["status"] == stage] if stage else pool
+        # Then the ledger columns' own filters.
         counts = state_counts(rows, names, filters)
         kept = [row for row in rows if _keeps(row, filters)]
 
