@@ -12,7 +12,7 @@
 {% block title %}SMS — Ledgerline{% endblock %}
 {% block body %}
 {% import "sms/_macros.html" as k %}
-<div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
+<div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}{% if params.status == 'duplicate' %} sl-duplicate{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
 <form class="filters" method="get" action="/sms">
   {% if tick_all %}<input type="hidden" name="all" value="1" data-tick-all>{% endif %}
   <header class="sl-head">
@@ -29,12 +29,35 @@
       <label>Parse
         <select name="status">
           <option value="">All</option>
-          {% for st in stages %}<option value="{{ st }}"{% if st == params.status %} selected{% endif %}>{{ st }}</option>{% endfor %}
+          {% for st in stages %}<option value="{{ st }}"{% if st == params.status %} selected{% endif %}>{{ "Duplicate (%d)" % duplicates if st == "duplicate" else st }}</option>{% endfor %}
         </select>
       </label>
-      {% if params.sender or params.status or filters %}<a class="btn ghost" href="/sms">Clear filters</a>{% endif %}
+      {% if params.sender or params.status or filters or params.date_from or params.date_to or params.date_field %}<a class="btn ghost" href="/sms">Clear filters</a>{% endif %}
       <noscript><button class="btn">Filter</button></noscript>
     </div>
+    {# The date filter (#60) on its own row under Sender and Parse. With
+       script, the trigger opens one calendar (app/static/datepicker.js) and
+       the From / To inputs stay hidden but still submit. Without script,
+       those inputs show as plain text fields next to the preset links. #}
+    <div class="sl-date" data-dp data-today="{{ date_picker.today }}" data-from="{{ date_picker.start }}" data-to="{{ date_picker.end }}">
+      <span class="lbl">Date</span>
+      <div class="dp">
+        <span class="dp-inputs">
+          <label>From <input type="text" name="date_from" value="{{ params.date_from or '' }}" placeholder="YYYY-MM-DD" inputmode="numeric" autocomplete="off"></label>
+          <label>To <input type="text" name="date_to" value="{{ params.date_to or '' }}" placeholder="YYYY-MM-DD" inputmode="numeric" autocomplete="off"></label>
+        </span>
+        <button type="button" class="dp-btn{% if dates.error %} bad{% elif date_picker.label %} on{% endif %}" aria-label="Date range: {{ date_picker.label or 'any date' }}" aria-haspopup="dialog" aria-expanded="false" aria-controls="dp-pop"><svg class="i" aria-hidden="true"><use href="#i-cal"/></svg><span class="v{% if not date_picker.label %} ph{% endif %}">{{ date_picker.label or "Any date" }}</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
+        <div class="dp-pop" id="dp-pop" role="dialog" aria-label="Choose date range">
+          <div class="dp-pre">{% for p in presets %}<a class="dp-chip" href="{{ p.href }}"{% if p.current %} aria-current="true"{% endif %}>{{ p.label }}</a>{% endfor %}</div>
+          <div class="dp-cal"></div>
+          <div class="dp-f"><span class="dp-sum" aria-live="polite">{{ date_picker.summary }}</span><a class="lnk" href="{{ url(date_from=None, date_to=None, date_field=None) }}">Clear dates</a></div>
+        </div>
+      </div>
+      <span class="seg" role="radiogroup" aria-label="Date applies to">
+        {% for key, label in date_fields.items() %}<label><input type="radio" name="date_field" value="{{ key }}"{% if dates.field == key %} checked{% endif %} data-autosubmit>{{ label }}</label>{% endfor %}
+      </span>
+    </div>
+    {% if dates.error %}<p class="err sl-derr" role="alert">Invalid date range: {{ dates.error }}. The date filter is not applied.</p>{% endif %}
   </header>
 
   <div class="sl-scroll">
@@ -75,7 +98,7 @@
       <tr class="sl-x"><td colspan="{{ 5 + ledgers|length }}">{% include "sms/_row_detail.html" %}</td></tr>
       {% endif %}
       {% else %}
-      <tr><td colspan="{{ 5 + ledgers|length }}" class="empty">No SMS{% if params.sender or params.status or filters %} match these filters{% endif %}.</td></tr>
+      <tr><td colspan="{{ 5 + ledgers|length }}" class="empty">{% if dates.active %}No SMS in this date range.{% else %}No SMS{% if params.sender or params.status or filters %} match these filters{% endif %}.{% endif %}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -90,16 +113,17 @@
 
   {# The floating bar: how many are ticked, Tick all, the target ledger. #}
   <div class="sl-bar" role="region" aria-label="Write ticked SMS">
-    <p><b data-tick-count>{{ ticked|length }}</b> ticked{% if tick_all %}<span data-tick-all> · all matching SMS</span>{% elif total > 1 %} · <button class="lnk" name="all" value="1">Tick all {{ total }} matching</button>{% endif %} · <a class="lnk" href="{{ url() }}">Clear</a></p>
+    <p><b data-tick-count>{{ ticked|length }}</b> ticked{% if tick_all %}<span data-tick-all> · all matching SMS</span>{% elif total > 1 %} · <button class="lnk" name="all" value="1">Tick all {{ total }} matching</button>{% endif %} · <a class="lnk" href="{{ url() }}">Clear</a>{% if params.status == 'duplicate' %} · <span class="mutd">Tick all, then Preview delete</span>{% endif %}</p>
     <span class="sl-to">Write to
       <span class="seg">
         {% for name, label in ledgers %}<label><input type="radio" name="to" value="{{ name }}"{% if target == name %} checked{% endif %}>{{ label }}</label>{% endfor %}
       </span>
     </span>
     <button class="btn pri" name="step" value="preview">Preview write<svg class="i" aria-hidden="true"><use href="#i-out"/></svg></button>
+    <button class="btn" name="step" value="delete">Preview delete<svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></button>
   </div>
 
-  {% if bulk %}{% include "sms/_preview.html" %}{% elif result and result.origin == 'bulk' %}{% include "sms/_result.html" %}{% endif %}
+  {% if deleting %}{% include "sms/_delete_preview.html" %}{% elif result and result.kind == 'delete' %}{% include "sms/_delete_result.html" %}{% elif bulk %}{% include "sms/_preview.html" %}{% elif result and result.origin == 'bulk' %}{% include "sms/_result.html" %}{% endif %}
 </form>
 {# The confirm forms sit outside the list form: their fields never mix
    with the ticks and the bar's ledger. #}
@@ -117,6 +141,15 @@
   <input type="hidden" name="to" value="{{ confirm_ledger }}">
   <input type="hidden" name="origin" value="card">
   <input type="hidden" name="write_ids" value="{{ detail.id }}">
+</form>
+{% endif %}
+{# The delete confirm (#57) posts the SMS ids to /sms/delete (#59); the
+   drawer's Sure box joins it through form="sl-del". #}
+{% if deleting %}
+<form id="sl-del" method="post" action="/sms/delete" hx-push-url="false" hidden>
+  {{ k.filter_fields(params) }}
+  <input type="hidden" name="origin" value="{{ deleting.origin }}">
+  {% for id in deleting.ids %}<input type="hidden" name="delete_ids" value="{{ id }}">{% endfor %}
 </form>
 {% endif %}
 {# Status cells of queued writes refresh in place until their jobs end. #}

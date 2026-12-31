@@ -8,6 +8,7 @@
   --tx: #e7e9ee; --mut: #9ba3b4;
   --ok: #4ad395; --bad: #ff8b80; --amb: #f3b641; --pur: #b59cff; --blu: #7aa2ff;
   --hover: #1a1e27;
+  --pop-shadow: 0 10px 30px rgba(0, 0, 0, .5);
   --m1: #25385c; --m2: #4a3a18; --m3: #1c4634; --m4: #45244a; --m5: #14404d;
   --rg1: #93b8ff; --rg2: #f3c165; --rg3: #6fdca6; --rg4: #e59ce0; --rg5: #9adcff;
 }
@@ -18,6 +19,7 @@
   --tx: #181b22; --mut: #565e6d;
   --ok: #0c7a4b; --bad: #b3261e; --amb: #7a5200; --pur: #6135a5; --blu: #2154c0;
   --hover: #eef0f4;
+  --pop-shadow: 0 10px 30px rgba(24, 27, 34, .18);
   --m1: #dfe9fb; --m2: #fdeccc; --m3: #d9f2e3; --m4: #f0dcf4; --m5: #d7eef2;
   --rg1: #2154c0; --rg2: #7a5200; --rg3: #0c6b43; --rg4: #8a2f8a; --rg5: #0e6478;
 }
@@ -237,6 +239,7 @@ textarea.inp { font: .8125rem/1.6 "JetBrains Mono", "SF Mono", ui-monospace, Men
 /* The highlight must follow the checked radio, not a render-time class:
    a click checks the radio but nothing re-renders, so :has() carries the state. */
 .seg label:has(input:checked) { background: var(--rai); color: var(--tx); }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--amb); outline-offset: 1px; }
 
 /* Named groups found in the regex and what each one fills on the Securo write. */
 .groups { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .8125rem; color: var(--mut); }
@@ -594,10 +597,11 @@ input, textarea { font: inherit; color: inherit; }
 .sl-tools label { flex-direction: row; }
 .sl-hf select, .sl-tools select { width: auto; }
 .sl-hf select { width: 100%; }
+.sl-derr { flex-basis: 100%; margin: 0; }
 .mutd { color: var(--mut); }
 .lnk { color: var(--blu); }
 .lnk:hover { text-decoration: underline; }
-.sl-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: 1rem 1.5rem .75rem; border-bottom: 1px solid var(--line); }
+.sl-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: 1rem 1.5rem .75rem; position: relative; z-index: 3; border-bottom: 1px solid var(--line); }
 .sl-head h1 { font-size: 1rem; font-weight: 600; }
 .sl-active { display: inline-flex; align-items: center; gap: .4rem; color: var(--mut); font-size: .8125rem; }
 .sl-active b { color: var(--tx); font-weight: 500; }
@@ -693,7 +697,8 @@ a.sl-by:hover b { color: var(--blu); }
 .sl-t > tbody > tr.tk > td { background: color-mix(in srgb, var(--amb) 7%, transparent); }
 .sl-scroll { padding-bottom: 6rem; }
 .sl-bar { position: absolute; left: 50%; bottom: 1.5rem; z-index: 4; transform: translate(-50%, 1rem); opacity: 0; pointer-events: none; display: flex; align-items: center; gap: 1rem; padding: .55rem .6rem .55rem 1rem; background: var(--pan); border: 1px solid var(--line); border-radius: .75rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); transition: transform .2s cubic-bezier(.2, .8, .2, 1), opacity .2s; white-space: nowrap; font-size: .8125rem; }
-.sl.has-sel .sl-bar { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+/* With the duplicate filter on, the bar shows before any tick so its hint is seen (#61). */
+.sl.has-sel .sl-bar, .sl.sl-duplicate .sl-bar { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
 .sl-bar button.lnk { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; }
 .sl-to { display: inline-flex; align-items: center; gap: .5rem; color: var(--mut); }
 .sl-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); z-index: 5; }
@@ -718,6 +723,24 @@ a.sl-by:hover b { color: var(--blu); }
 .sl-g ul { border-top: 1px solid var(--line); max-height: 12rem; overflow: auto; }
 .sl-g li { display: grid; grid-template-columns: 4rem 1fr auto; gap: .5rem; padding: .25rem .7rem; font-size: .75rem; color: var(--mut); }
 .sl-g li.more { display: block; }
+/* The delete confirm drawer (#57): three outcome counts, the status
+   breakdown, the warning tone for blocked groups and the ledger boxes. */
+.sl-sum.three { grid-template-columns: repeat(3, 1fr); }
+.sl-sum-del-sure b { color: var(--bad); }
+.sl-sum-del-blocked b { color: var(--amb); }
+.sl-stat { display: flex; flex-wrap: wrap; gap: .35rem .9rem; font-size: .75rem; color: var(--mut); }
+.sl-stat li { display: inline-flex; gap: .35rem; }
+.sl-stat b { color: var(--tx); }
+.sl-g.del-sure summary .i { color: var(--bad); }
+.sl-g.del-local summary .i { color: var(--mut); }
+.sl-g.del-blocked summary .i { color: var(--amb); }
+.sl-g.del-blocked { border-color: color-mix(in srgb, var(--amb) 40%, var(--line)); }
+.sl-g > .sl-why { padding: 0 .7rem .4rem; font-size: .75rem; }
+.sl-boxes { display: grid; gap: .4rem; padding: .75rem 1.25rem 0; font-size: .8125rem; }
+/* The drawer sits inside the filter form: undo .filters label's column. */
+.sl-boxes label { flex: none; display: flex; flex-direction: row; align-items: center; gap: .5rem; font-size: .8125rem; color: var(--tx); }
+.sl-boxes label.dis { color: var(--mut); }
+.sl-del-one { justify-self: start; }
 .sl-drawer footer { display: flex; gap: .5rem; padding: .9rem 1.25rem; border-top: 1px solid var(--line); }
 .sl-res { padding: 1.25rem; display: grid; gap: .75rem; justify-items: start; font-size: .8125rem; }
 .sl-done { display: inline-flex; align-items: center; gap: .4rem; color: var(--ok); }
@@ -727,3 +750,64 @@ a.sl-by:hover b { color: var(--blu); }
 .sl-conf { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .sl-conf p { width: 100%; }
 .sl-led > .btn { justify-self: start; }
+
+/* ===== SMS list date filter (#60): one calendar range picker ===== */
+
+/* Row 2 of the header: the date filter, right-aligned under Sender and Parse. */
+.sl-date { flex-basis: 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem .75rem; font-size: .8125rem; }
+.sl-date > .lbl { font-size: .75rem; color: var(--mut); }
+.dp { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+
+/* Without script: two plain From / To text fields and the preset links. The
+   head script adds .js to <html>, which swaps these for the trigger below. */
+.dp-inputs { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.dp-inputs label { flex-direction: row; align-items: center; gap: .4rem; font-size: .75rem; color: var(--mut); }
+.dp-inputs input { width: 7.6rem; padding: .3rem .45rem; border-radius: .4rem; border: 1px solid var(--line); background: var(--bg); color: var(--tx); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.dp-btn { display: none; }
+.dp-pop { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; }
+.dp-pre { display: flex; flex-wrap: wrap; gap: .35rem; }
+.dp-f { display: flex; align-items: center; gap: .75rem; font-size: .75rem; color: var(--mut); }
+.dp-cal:empty { display: none; }
+.js .dp-inputs { display: none; }
+
+/* The trigger looks like the neighbouring selects; a set range turns the
+   border amber, as an active filter does, and a refused one turns it red. */
+.js .dp-btn { display: inline-flex; align-items: center; gap: .5rem; min-width: 14.5rem; padding: .3rem .5rem .3rem .6rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--bg); color: var(--tx); font-size: .8125rem; }
+.dp-btn .i { color: var(--mut); }
+.dp-btn .v { flex: 1; text-align: left; font-variant-numeric: tabular-nums; }
+.dp-btn .ph { color: var(--mut); }
+.dp-btn.on { border-color: var(--amb); }
+.dp-btn.on .i:first-child { color: var(--amb); }
+.dp-btn.bad { border-color: var(--bad); }
+.dp-btn.bad .i:first-child { color: var(--bad); }
+.dp-btn[aria-expanded="true"] { border-color: var(--amb); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amb) 18%, transparent); }
+
+/* The popover: presets, one month, a summary line. */
+.js .dp-pop { --fill: color-mix(in srgb, var(--amb) 14%, var(--pan)); display: none; position: absolute; top: calc(100% + .4rem); right: 0; z-index: 10; width: 19.5rem; padding: .75rem; background: var(--pan); border: 1px solid var(--line); border-radius: .75rem; box-shadow: var(--pop-shadow); }
+.js .dp-pop.open { display: block; }
+.js .dp-pre { margin-bottom: .75rem; }
+.js .dp-f { justify-content: space-between; margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); }
+.dp-chip { display: inline-flex; align-items: center; padding: .15rem .65rem; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--tx); font-size: .75rem; }
+.dp-chip:hover { background: var(--hover); }
+.dp-chip[aria-current="true"] { border-color: var(--amb); color: var(--amb); background: color-mix(in srgb, var(--amb) 8%, var(--pan)); }
+
+.dp-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: .35rem; }
+.dp-h b { font-weight: 600; }
+.dp-t { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; }
+.dp-t th { padding: .25rem 0; font-size: .6875rem; font-weight: 500; color: var(--mut); }
+.dp-t td { position: relative; height: 2.35rem; padding: 0; }
+/* In-range band: a strip behind the day circles, half-width at both caps. */
+.dp-t td.dp-m::before, .dp-t td.dp-s::before, .dp-t td.dp-e::before { content: ""; position: absolute; left: 0; right: 0; top: .175rem; bottom: .175rem; background: var(--fill); }
+.dp-t td.dp-s::before { left: 50%; }
+.dp-t td.dp-e::before { right: 50%; }
+.dp-t td.dp-s.dp-e::before { display: none; }
+.dp-t td.dp-m:first-child::before, .dp-t td.dp-s:first-child::before { border-radius: 1rem 0 0 1rem; }
+.dp-t td.dp-m:last-child::before, .dp-t td.dp-e:last-child::before { border-radius: 0 1rem 1rem 0; }
+.dp-d { position: relative; z-index: 1; width: 2rem; height: 2rem; border: 0; border-radius: 50%; background: transparent; color: var(--tx); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.dp-d:hover { background: var(--rai); }
+.dp-t td.dp-m .dp-d:hover { background: color-mix(in srgb, var(--amb) 26%, var(--pan)); }
+.dp-t td.dp-s .dp-d, .dp-t td.dp-e .dp-d { background: var(--amb); color: var(--bg); font-weight: 600; }
+/* Today: a small dot under the number, so it can share a day with an end cap. */
+.dp-d.today { font-weight: 600; }
+.dp-d.today::after { content: ""; position: absolute; left: 50%; bottom: .28rem; width: .25rem; height: .25rem; margin-left: -.125rem; border-radius: 50%; background: var(--amb); }
+.dp-t td.dp-s .today::after, .dp-t td.dp-e .today::after { background: var(--bg); }

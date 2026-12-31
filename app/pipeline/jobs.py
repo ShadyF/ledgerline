@@ -10,10 +10,12 @@ between parse and write cannot change what a retry sends. Enqueueing
 happens after commit so the worker never sees an uncommitted row.
 """
 
+import logging
 from typing import Optional
 
 import redis
 from rq import Queue, Retry, get_current_job
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 import app.config as config
@@ -24,6 +26,8 @@ from app.web.inbox import keys
 from app.models import LlmParse, Message, ParsedTransaction, Rule, Suggestion, Write
 from app.rules.engine import Transaction, evaluate, find_transaction, trial
 from app.ledger import LedgerAuthError, LedgerRejectedError
+
+log = logging.getLogger(__name__)
 
 # Spec #11: jobs retry three times with backoff, then dead-letter. RQ Retry(3)
 # gives one initial attempt plus three retries; the fourth failure marks the
@@ -84,6 +88,29 @@ def stored_transaction(write: Write) -> Optional[Transaction]:
         to_account_id=write.to_account_id,
         rule_id=parsed.rule_id,
     )
+
+
+def _message_gone(session, message_id: int) -> bool:
+    """True when the owner deleted the SMS while its job ran (#58, #52).
+
+    A job re-checks right before a ledger call or a commit of parse rows.
+    A gone SMS rolls the session back, so the job delivers nothing. A row
+    still there is held with FOR KEY SHARE until the session ends, so a
+    delete waits for this commit instead of slipping in before it.
+    """
+    # No autoflush: pending rows for a deleted SMS would fail their insert.
+    with session.no_autoflush:
+        found = session.execute(
+            select(Message.id)
+            .where(Message.id == message_id)
+            .with_for_update(read=True, key_share=True)
+        ).first()
+
+    # The SMS is gone: drop what this job prepared and deliver nothing.
+    if found is None:
+        session.rollback()
+        return True
+    return False
 
 
 def _ledger_write(
@@ -427,6 +454,11 @@ def parse_message(message_id: int) -> None:
         if transaction.account_id is not None:
             categorize.assign_category(session, message, transaction, target)
 
+        # The owner may have deleted the SMS while its category was picked
+        # (#58): then nothing is stored and no write is queued.
+        if _message_gone(session, message_id):
+            return
+
         message.status = "parsed"
         # Store the parse and the active ledger's write row (#8): the write
         # job resends this data, so a later rule edit cannot change a retry.
@@ -448,6 +480,9 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
     fire here (#19, #43).
     """
     providers = config.llm_providers()
+    # Kept while the row is loaded: after a commit, reading the SMS again
+    # would fail once the owner deleted it (#58).
+    message_id, sender = message.id, message.sender
 
     # One parse row per message, reused across retries. The attempt counts
     # before the call so a crash mid-call stays visible (writes pattern).
@@ -464,6 +499,11 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
         session.add(parse)
     parse.attempts += 1
     attempts = parse.attempts
+
+    # Each commit of parse rows re-checks the SMS first (#58): a deleted
+    # SMS gets no parse row, no suggestion and no notification.
+    if _message_gone(session, message_id):
+        return
     session.commit()
 
     if not providers:
@@ -473,10 +513,16 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
         parse.error_kind = "no_provider"
         parse.status = "dead"
         message.status = "unparsed"
+
+        # A deleted SMS (#58) gets no dead letter; its id is read under the
+        # re-check's lock, before the commit expires the row.
+        if _message_gone(session, message_id):
+            return
+        parse_id = parse.id
         session.commit()
         notify.event_dead_letter(
-            message.sender,
-            keys.parse_key(parse.id),
+            sender,
+            keys.parse_key(parse_id),
             "LLM parse",
             "not configured",
             exhausted=False,
@@ -508,6 +554,10 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
         parse.status = "dead"
         parse.ledger = target
         message.status = "unparsed"
+
+        # A deleted SMS (#58) records nothing and starts no auth episode.
+        if _message_gone(session, message_id):
+            return
         session.commit()
         auth_episode.notify_start(exc, target)
         return
@@ -520,13 +570,19 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
             # the explicit status the queue queries (#7).
             message.status = "unparsed"
             parse.status = "dead"
+
+        # A deleted SMS ends the job here without a raise, so RQ schedules
+        # no retry and nothing dead-letters.
+        if _message_gone(session, message_id):
+            return
+        parse_id, error_kind = parse.id, parse.error_kind
         session.commit()
         if exhausted:
             notify.event_dead_letter(
-                message.sender,
-                keys.parse_key(parse.id),
+                sender,
+                keys.parse_key(parse_id),
                 "LLM parse",
-                notify.reason_class(str(exc), parse.error_kind),
+                notify.reason_class(str(exc), error_kind),
                 exhausted=True,
             )
         raise
@@ -537,6 +593,20 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
     # flipped amount goes back into the answer before it is recorded.
     if kind == "refund" and fields["amount"] != result.get("amount"):
         result["amount"] = fields["amount"]
+
+    # A regex that misses its own SMS gets one corrected ask before the
+    # owner sees it, so the suggestion pane rarely opens on a dead end. The
+    # ask runs before the re-check below, so no row lock waits on the LLM.
+    needs_suggestion = kind != "declined" and verdict is not None and kind is not None
+    if needs_suggestion:
+        proposed_regex = _self_checked_regex(
+            provider, message, rules, categories, accounts, fields, source.label
+        )
+
+    # The owner may have deleted the SMS during the LLM calls (#58): then
+    # nothing is stored and nothing is notified.
+    if _message_gone(session, message_id):
+        return
 
     # Record the successful answer: provider, output, and verdict.
     parse.provider = provider["name"]
@@ -549,19 +619,14 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
         # Declined-transaction notice: labeled, no write, no rule, no
         # notification (#15). The parse row keeps the LLM output for tracing.
         message.status = "skipped_declined"
-    elif verdict is None or kind is None:
+        session.commit()
+    elif not needs_suggestion:
         # The LLM could not parse the message (verdict unparseable, or no
         # transaction kind): stored and never written (spec #11 flow step 5).
         message.status = "unparsed"
         session.commit()
-        notify.event_unparsed(message.sender, message.id)
+        notify.event_unparsed(sender, message_id)
     else:
-        # A regex that misses its own SMS gets one corrected ask before the
-        # owner sees it, so the suggestion pane rarely opens on a dead end.
-        proposed_regex = _self_checked_regex(
-            provider, message, rules, categories, accounts, fields, source.label
-        )
-
         # The pending suggestion waits for approval; nothing is written yet.
         suggestion = Suggestion(
             parse_id=parse.id,
@@ -573,14 +638,19 @@ def _llm_fallback(session, message, rules, target: str = ledger.SECURO) -> None:
             status="pending",
         )
         session.add(suggestion)
-        session.commit()
         message.status = "suggestion"
+
+        # The flush gives the suggestion its id before the commit expires
+        # the row, so the notification never reads it back.
+        session.flush()
+        suggestion_id = suggestion.id
+        session.commit()
         # One notification per item (#19): the verdict decides which event
         # fires — a variation sends only itself.
         if verdict == "new":
-            notify.event_suggestion_waiting(message.sender, suggestion.id)
+            notify.event_suggestion_waiting(sender, suggestion_id)
         else:
-            notify.event_format_variation(message.sender, suggestion.id)
+            notify.event_format_variation(sender, suggestion_id)
 
 
 def _regex_failure(regex: str, kind: Optional[str], message) -> Optional[str]:
@@ -652,6 +722,13 @@ def write_message(
         if write.status in ("succeeded", "dead", "discarded"):
             return
 
+        # Hold the SMS before this session touches its write row (#58): a
+        # delete locks the SMS first and then its writes through the
+        # cascade, so taking the locks in the same order cannot deadlock.
+        # A delete since the job started leaves nothing to write.
+        if _message_gone(session, message_id):
+            return
+
         # A manual or bulk write whose payee memory knew no category gets
         # one LLM pick from that ledger's list before its first attempt
         # (ADR 0001). It runs here, not at the click, so a bulk confirm
@@ -696,17 +773,19 @@ def write_message(
             for (leg_id,) in same_ledger.filter(Write.ledger_transfer_leg_id.isnot(None))
             .with_entities(Write.ledger_transfer_leg_id)
         }
+
+        # The SMS lock taken above holds until this commit.
         session.commit()
 
     if transaction is None:
         # No stored transaction is a terminal failure (#1), not a quiet
         # return: the row dead-letters with the fixed reason, and an
         # automatic write notifies.
-        _record_failure(
+        recorded = _record_failure(
             message_id, ledger_name, "no transaction stored for this message", dead=True,
             kind="no_transaction",
         )
-        if automatic:
+        if recorded and automatic:
             notify.event_dead_letter(
                 sender,
                 keys.write_key(write_id),
@@ -734,6 +813,14 @@ def write_message(
             )
         return
 
+    # Re-fetch the SMS right before the ledger call (#58, design #52): an
+    # SMS the owner deleted before this check is never sent. No lock is
+    # held over the call, so a delete after the check still removes the
+    # SMS; the ledger result is then dropped and may remain in the ledger.
+    with db_session() as session:
+        if _message_gone(session, message_id):
+            return
+
     try:
         # The ledger writes the SMS (both legs for a transfer rule) and
         # adopts a copy an earlier attempt made instead of duplicating it.
@@ -742,19 +829,19 @@ def write_message(
         # Refused credentials cannot be fixed by retrying: dead-letter at
         # once and wait on this ledger's auth episode. The episode module
         # decides whether this refusal sends the one notification.
-        _record_failure(
+        if _record_failure(
             message_id, ledger_name, _failure_text(exc, target.label), dead=True, kind="auth"
-        )
-        auth_episode.notify_start(exc, ledger_name)
+        ):
+            auth_episode.notify_start(exc, ledger_name)
         return
     except LedgerRejectedError as exc:
         # The ledger refused the data itself (Rejected write): the same data
         # would fail again, so it dead-letters at once. The Inbox retry
         # takes the ledger fields again. Only an automatic write notifies.
-        _record_failure(
+        recorded = _record_failure(
             message_id, ledger_name, _failure_text(exc, target.label), dead=True, kind="rejected"
         )
-        if automatic:
+        if recorded and automatic:
             notify.event_dead_letter(
                 sender,
                 keys.write_key(write_id),
@@ -769,10 +856,14 @@ def write_message(
         # Any failure retries; once the attempts are exhausted the row goes
         # dead and the dead-letter event fires with the fixed reason class.
         dead = attempts >= MAX_ATTEMPTS
-        _record_failure(
+        recorded = _record_failure(
             message_id, ledger_name, _failure_text(exc, target.label), dead=dead,
             kind=_error_kind(exc),
         )
+
+        # The SMS went during the call (#58): no retry and no dead letter.
+        if not recorded:
+            return
 
         # A ledger that asked for a wait (429 Retry-After) gets it before
         # the next attempt instead of the normal backoff.
@@ -865,13 +956,20 @@ def _delay_next_retry(seconds: int) -> None:
 
 def _record_failure(
     message_id: int, ledger_name: str, error: str, dead: bool, kind: str
-) -> None:
+) -> bool:
+    """Record a failed attempt; False when the SMS was deleted meanwhile
+    (#58), so the caller sends no notification and asks no retry."""
     with db_session() as session:
+        # The delete cascade took the write row with the SMS: record nothing.
         write = _ledger_write(session, message_id, ledger_name)
+        if write is None:
+            return False
+
         write.last_error = error
         write.error_kind = kind
         if dead:
             write.status = "dead"
+    return True
 
 
 def _record_success(
@@ -880,7 +978,17 @@ def _record_success(
     # Written is per ledger (ADR 0001): the message status stays the
     # pipeline stage, and the SMS list reads Written from this row.
     with db_session() as session:
+        # The SMS was deleted during the ledger call (#58): record nothing,
+        # but log the ids so the owner can find the orphan in the ledger.
         write = _ledger_write(session, message_id, ledger_name)
+        if write is None:
+            log.warning(
+                "SMS %s was deleted during its %s write; the ledger kept %s%s",
+                message_id, ledger_name, txn_id, f" and {leg_id}" if leg_id else "",
+            )
+            return
+
+        # The write is done: store the ledger's ids.
         write.status = "succeeded"
         write.ledger_transaction_id = txn_id
         write.ledger_transfer_leg_id = leg_id

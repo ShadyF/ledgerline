@@ -9,6 +9,7 @@ instance is never contacted from this repo.
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Optional
+from urllib.parse import quote
 
 import httpx
 
@@ -113,7 +114,15 @@ class SureClient:
         retry policy can tell the error classes apart (#39)."""
         return self._request("POST", path, json=body)
 
-    def _request(self, method: str, path: str, **kwargs) -> dict:
+    def delete(self, path: str) -> dict:
+        """One DELETE under the base URL; the JSON object Sure answered, or
+        an empty one when Sure sent no body. A 2xx with no body still means
+        the record is gone: failing it would keep the local Ledger write
+        whose Sure copy no longer exists, and every retry would meet a 404.
+        A 2xx with a body that is not a JSON object stays malformed."""
+        return self._request("DELETE", path, allow_empty=True)
+
+    def _request(self, method: str, path: str, allow_empty: bool = False, **kwargs) -> dict:
         # Transport failures become SureError, so callers see one error type.
         try:
             response = httpx.request(
@@ -171,6 +180,12 @@ class SureClient:
         # Every other error (5xx above all) takes the normal retry path.
         if status >= 400:
             raise SureError(f"{method} {path}: HTTP {status}", status=status, payload=detail)
+
+        # A delete may answer with no body at all (see delete); only a truly
+        # empty body counts, so a misrouted HTML page is still malformed.
+        if allow_empty and not response.content.strip():
+            auth_episode.clear(SURE, wrote=True)
+            return {}
 
         # A success must carry a JSON object; anything else is malformed.
         if not isinstance(payload, dict) or not payload:
@@ -234,6 +249,18 @@ class SureClient:
         if not created.get("id"):
             raise SureError("POST /api/v1/transactions: no transaction id in the answer")
         return created
+
+    def delete_transaction(self, transaction_id: str) -> None:
+        """DELETE /api/v1/transactions/:id; returns once Sure deleted it.
+
+        Sure answers 200 on success. A 404 (no such transaction) and a 422
+        (a split part Sure will not delete alone) raise SureRejectedError; a
+        401 or 403 raises SureAuthError and joins Sure's auth episode; any
+        other failure raises SureError. Every failure means Sure kept it.
+        """
+        # The id goes in the path as one quoted segment, so a malformed
+        # stored id can never reach another endpoint.
+        self.delete(f"/api/v1/transactions/{quote(transaction_id, safe='')}")
 
     def key_scopes(self) -> Optional[list[str]]:
         """The API key's scopes from GET /api/v1/usage, or None when Sure

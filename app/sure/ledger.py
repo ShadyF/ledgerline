@@ -15,6 +15,10 @@ Writes go to POST /api/v1/transactions (spec §1, Sure API fit #23):
   a timeout adopts the first copy and never needs a list-and-match check.
 - Transfers: a transfer rule writes two mirrored, unlinked legs
   (``transfer_legs``, spec §3); the owner confirms the pair in Sure.
+
+Deletes go to DELETE /api/v1/transactions/:id (#50, #52): one call per
+stored id, both legs for a transfer. Any failure raises, so the caller
+keeps its local row (ledger first, local after).
 """
 
 from decimal import Decimal
@@ -168,3 +172,30 @@ class SureLedger:
         # One create; a repeat answers the transaction an earlier attempt made.
         created = client.create_transaction(create_fields(transaction, message_id))
         return WriteResult(str(created["id"]))
+
+    def delete(self, transaction_id: str, transfer_leg_id: Optional[str] = None) -> None:
+        """Delete one succeeded write's transactions from Sure.
+
+        Takes the write row's stored ids: ``ledger_transaction_id`` and,
+        for a transfer, ``ledger_transfer_leg_id``. Returns only when every
+        named id is deleted; the caller deletes its local row after that.
+        Raises LedgerAuthError on a refused key (joining Sure's auth
+        episode), LedgerRejectedError on a 404 or 422, and LedgerError on
+        any other failure.
+        """
+        # The configured client; an unset Sure fails here, before any call.
+        client = lists.client()
+
+        # The account leg goes first. A failure here leaves both legs in
+        # Sure, so the error names no deleted leg.
+        client.delete_transaction(transaction_id)
+
+        # A transfer's destination leg goes next. If it fails, the account
+        # leg is already gone: the error names it, so the caller can warn
+        # that only one leg remains in Sure.
+        if transfer_leg_id:
+            try:
+                client.delete_transaction(transfer_leg_id)
+            except LedgerError as exc:
+                exc.deleted_leg = transaction_id
+                raise

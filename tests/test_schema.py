@@ -107,3 +107,39 @@ def test_suggestions_table_fields(engine):
 
 def test_app_settings_table_fields(engine):
     assert {"key", "value"} <= _columns(engine, "app_settings")
+
+
+def test_deleting_a_message_through_the_orm_removes_its_children(db_session):
+    # #55: a hard delete of the Message alone clears every child row.
+    from decimal import Decimal
+
+    from app.models import LlmParse, Message, ParsedTransaction, Suggestion, Write
+
+    # One synthetic SMS with a row in every child table.
+    message = Message(sender="BANK-A", body="synthetic cascade body", status="suggestion")
+    db_session.add(message)
+    db_session.flush()
+    parse = LlmParse(message_id=message.id, attempts=1)
+    db_session.add_all([
+        parse,
+        Write(message_id=message.id, ledger="securo", status="succeeded", attempts=1),
+        ParsedTransaction(
+            message_id=message.id, type="outflow", date="2026-01-02",
+            amount=Decimal("9.99"), description="synthetic shop",
+        ),
+    ])
+    db_session.flush()
+    db_session.add(Suggestion(
+        parse_id=parse.id, proposed_regex="synthetic", suggested_type="outflow",
+        status="pending",
+    ))
+    db_session.commit()
+
+    # Delete only the Message; the database cascade does the rest.
+    db_session.delete(message)
+    db_session.commit()
+    db_session.expunge_all()
+
+    # No child row of any kind is left behind.
+    for model in (Write, ParsedTransaction, LlmParse, Suggestion):
+        assert db_session.query(model).count() == 0

@@ -100,6 +100,10 @@ class LedgerError(Exception):
     # The external id of a transfer leg this write already stored before
     # the failure; the dead letter warns that it may exist in the ledger.
     written_leg: Optional[str] = None
+    # The ledger id of a transfer leg this delete already removed before
+    # the failure; the caller reports that only the other Transfer leg
+    # remains in the ledger.
+    deleted_leg: Optional[str] = None
 
     def __init__(self, message: str, payload: Optional[dict] = None):
         super().__init__(message)
