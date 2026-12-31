@@ -11,3 +11,4 @@ An SMS can be written to two ledgers (Securo and Sure), each once and tracked on
 
 - `messages.status` records the pipeline stage only; "written" is derived per ledger from `writes`.
 - Rows from before this change migrate as Securo writes.
+- Exception on the delete path (#59): the ledger ids may change after the write, to keep them true to what the ledger still holds. After a transfer delete that removed only one **Transfer leg**, the write keeps only the leg still in Sure, so a retry deletes that leg instead of failing with a 404 on the gone one. After a successful Sure delete, the write's Sure ids are cleared before the local delete, so a local delete that fails retries as local-only rather than as a Sure delete that can never succeed. Both cases touch only a write whose SMS is about to be deleted; the data a write sends is still fixed.

@@ -44,6 +44,10 @@ _Avoid_: parser, pattern, config entry
 A forward whose SMS text has the same SHA-256 hash as an already-processed SMS, stored but never reprocessed. The sender and the receive time do not count, and there is no time window.
 _Avoid_: dup, retry
 
+**Original**:
+Any SMS that is not a **Duplicate**: the processed SMS that a later forward with the same text is matched against. Once an original is deleted, the next identical forward is processed as new.
+_Avoid_: master, first copy, source SMS
+
 **Format variation**:
 A message from a known sender that matches no existing **SMS rule** yet parses cleanly — a suspected new bank format, which produces a regex suggestion for approval.
 _Avoid_: new format, drift
@@ -59,6 +63,10 @@ _Avoid_: internal move, two-way rule
 **Transfer leg**:
 One of the two mirrored transactions that a **Transfer rule** writes to a **Ledger**: same amount, currency, date and name, opposite direction. In Securo the app links the two legs as one transfer. In Sure the legs stay unlinked until Sure matches them and the owner confirms the pair in Sure.
 _Avoid_: half, side, mirror row
+
+**Partial transfer**:
+A **Ledger write** of a **Transfer rule** that stopped after the first **Transfer leg** reached the ledger but before the app stored that leg's id. The leg may exist in the ledger, and the app cannot find or delete it by id.
+_Avoid_: half transfer, broken transfer
 
 **Unconfirmed transfer**:
 A pair of Sure **Transfer legs** that the owner has not yet confirmed as a transfer in Sure. Until the owner confirms it, Sure counts one leg as income and the other as expense. The app does not track when the owner confirms.
