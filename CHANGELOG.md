@@ -1,3 +1,35 @@
+# [1.13.0](https://github.com/ShadyF/ledgerline/compare/v1.12.1...v1.13.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* address review of Sure delete ([#56](https://github.com/ShadyF/ledgerline/issues/56)): empty-body only, glossary wording, flow comments, leg-failure tests ([8500fbf](https://github.com/ShadyF/ledgerline/commit/8500fbf3610158b77fa999d9d2918e54b202516740a906563d264418e8f0fff3))
+* date picker trigger announces its range and focus returns to it after a pick ([#60](https://github.com/ShadyF/ledgerline/issues/60)) ([f4a9a6b](https://github.com/ShadyF/ledgerline/commit/f4a9a6b301b320f0c17ecf5070b27b9ca1c579fdb127b6c1e859301b79af9079))
+* delete drawer checkboxes sit beside their labels ([b205bc6](https://github.com/ShadyF/ledgerline/commit/b205bc6dbcdbad83817134058a14fd260f03f567871f0b1c33bf632c388ad13d))
+* review fixes for SMS date filter and duplicate count ([#60](https://github.com/ShadyF/ledgerline/issues/60), [#61](https://github.com/ShadyF/ledgerline/issues/61)) ([ff6bd16](https://github.com/ShadyF/ledgerline/commit/ff6bd166241312d96afa0f727580d128bc96d9dfa94da1c186ec4d9c831d9083))
+* review fixes for SMS delete ([#55](https://github.com/ShadyF/ledgerline/issues/55)-[#61](https://github.com/ShadyF/ledgerline/issues/61)) ([6f4a673](https://github.com/ShadyF/ledgerline/commit/6f4a673aab9137f05eb77ee8f8175a4a05e70cbf1d3ac0c5a387dcc986b40548)), closes [#50](https://github.com/ShadyF/ledgerline/issues/50)
+* review fixes for the date range picker ([#60](https://github.com/ShadyF/ledgerline/issues/60)) ([464caa6](https://github.com/ShadyF/ledgerline/commit/464caa6eb30e3530b307869b0d6fb123e050c537dad9797011a10754b53f3c5c))
+* review fixes for the Parse SQL filter, delete-path guards and docs ([f43f8e0](https://github.com/ShadyF/ledgerline/commit/f43f8e0fa4dd70ed3ae087d92720e31f6416c1bc80e66c07c266087548cb953b))
+* review follow-ups for stale-job re-checks ([#58](https://github.com/ShadyF/ledgerline/issues/58)) ([d96696b](https://github.com/ShadyF/ledgerline/commit/d96696b8cd91a4e936055eb9db5c368f156af8e6704c8a1be5376db4d0f10598))
+* review follow-ups for the delete drawer ([#57](https://github.com/ShadyF/ledgerline/issues/57)) ([0b21907](https://github.com/ShadyF/ledgerline/commit/0b219074f7a88b4a81c492e02c35e1af753313830675e317b74c8e15b5ddcc55))
+
+
+### Features
+
+* cascade a deleted SMS to its writes, parses and suggestions ([#55](https://github.com/ShadyF/ledgerline/issues/55)) ([e915137](https://github.com/ShadyF/ledgerline/commit/e915137c9f1031ae3a172b4ef86bf236b049eb1261852bb18578e3b4eb578fa7))
+* date filter on the SMS viewer ([#60](https://github.com/ShadyF/ledgerline/issues/60)) ([ff75cfc](https://github.com/ShadyF/ledgerline/commit/ff75cfc0c7b842ba238cc5a72ecc6f65a982159478ae50e4a8a7f1a530f3f9b1))
+* delete confirm drawer and preview for single and bulk SMS delete ([#57](https://github.com/ShadyF/ledgerline/issues/57)) ([61e9fa5](https://github.com/ShadyF/ledgerline/commit/61e9fa5aae45a43cd6443fa9b000f6d485a0afd2a98e93cf66e8c4d8dd96603a))
+* delete execution, Sure first then local hard delete, per-row results ([#59](https://github.com/ShadyF/ledgerline/issues/59)) ([b205649](https://github.com/ShadyF/ledgerline/commit/b205649b4c7ed76a144e0adb4fb5f5695c31a7ca20bf8553cd605febc1db492f))
+* duplicate count in Parse select and tick-bar hint ([#61](https://github.com/ShadyF/ledgerline/issues/61)) ([101270c](https://github.com/ShadyF/ledgerline/commit/101270c166382e1bacb1c445bccc5fc5d422c660e93f3e2cad0f66ea1eb4116c))
+* one-calendar date range picker on its own filter row ([#60](https://github.com/ShadyF/ledgerline/issues/60)) ([305d42e](https://github.com/ShadyF/ledgerline/commit/305d42e5bd29403b249476855a8b75973db5018e7cf5a5aa82dfca963b0c0336))
+* stale jobs re-check the SMS before ledger calls and parse commits ([#58](https://github.com/ShadyF/ledgerline/issues/58)) ([5ee7ce5](https://github.com/ShadyF/ledgerline/commit/5ee7ce512649bd77a6f93fabb99e8588fb45d3a6d0bf5c01350181769b12df03))
+* Sure transaction delete client, stub route and both-leg ledger delete ([#56](https://github.com/ShadyF/ledgerline/issues/56)) ([a9c87fe](https://github.com/ShadyF/ledgerline/commit/a9c87fe050d90d51b572a0397f700cf2181421cc760d34c782727f8bfdbd80e7))
+
+
+### Performance Improvements
+
+* Parse filter back in SQL; duplicates load on their own for the count ([#61](https://github.com/ShadyF/ledgerline/issues/61)) ([7a5a5c6](https://github.com/ShadyF/ledgerline/commit/7a5a5c69d5af266b352f27026aba1756c90f58e119d2c1ab07c466e5d301ef35))
+
 ## [1.12.1](https://github.com/ShadyF/ledgerline/compare/v1.12.0...v1.12.1) (2026-12-28)
 
 
