@@ -12,7 +12,7 @@
 {% block title %}SMS — Ledgerline{% endblock %}
 {% block body %}
 {% import "sms/_macros.html" as k %}
-<div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}{% if params.status == 'duplicate' %} sl-duplicate{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
+<div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
 <form class="filters" method="get" action="/sms">
   {% if tick_all %}<input type="hidden" name="all" value="1" data-tick-all>{% endif %}
   <header class="sl-head">
@@ -57,6 +57,12 @@
         {% for key, label in date_fields.items() %}<label><input type="radio" name="date_field" value="{{ key }}"{% if dates.field == key %} checked{% endif %} data-autosubmit>{{ label }}</label>{% endfor %}
       </span>
     </div>
+    {# The duplicate filter's next step (#61). The tick bar shows only with
+       SMS ticked, so with none the hint sits here with its own Tick all.
+       Once a box is ticked, CSS hides this line (keeping its space, so the
+       rows don't move) and the bar shows the hint. #}
+    {% set duplicate_hint = "Tick all, then Preview delete" if params.status == 'duplicate' %}
+    {% if duplicate_hint and total %}<p class="mutd sl-duphint"><button class="lnk" name="all" value="1">Tick all {{ total }} matching</button>, then Preview delete</p>{% endif %}
     {% if dates.error %}<p class="err sl-derr" role="alert">Invalid date range: {{ dates.error }}. The date filter is not applied.</p>{% endif %}
   </header>
 
@@ -113,7 +119,7 @@
 
   {# The floating bar: how many are ticked, Tick all, the target ledger. #}
   <div class="sl-bar" role="region" aria-label="Write ticked SMS">
-    <p><b data-tick-count>{{ ticked|length }}</b> ticked{% if tick_all %}<span data-tick-all> · all matching SMS</span>{% elif total > 1 %} · <button class="lnk" name="all" value="1">Tick all {{ total }} matching</button>{% endif %} · <a class="lnk" href="{{ url() }}">Clear</a>{% if params.status == 'duplicate' %} · <span class="mutd">Tick all, then Preview delete</span>{% endif %}</p>
+    <p><b data-tick-count>{{ ticked|length }}</b> ticked{% if tick_all %}<span data-tick-all> · all matching SMS</span>{% elif total > 1 %} · <button class="lnk" name="all" value="1">Tick all {{ total }} matching</button>{% endif %} · <a class="lnk" href="{{ url() }}">Clear</a>{% if duplicate_hint %} · <span class="mutd">{{ duplicate_hint }}</span>{% endif %}</p>
     <span class="sl-to">Write to
       <span class="seg">
         {% for name, label in ledgers %}<label><input type="radio" name="to" value="{{ name }}"{% if target == name %} checked{% endif %}>{{ label }}</label>{% endfor %}
