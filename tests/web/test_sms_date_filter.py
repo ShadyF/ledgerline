@@ -8,6 +8,7 @@ or Sure endpoint is contacted. Synthetic data only (public repo).
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 import re
 
 import pytest
@@ -235,7 +236,7 @@ def test_trigger_says_any_date_without_a_range(client, db_session):
         ({"date_from": "2026-12-24"}, "From 24 Dec 2026"),
         ({"date_to": "2026-12-31"}, "Until 31 Dec 2026"),
         ({"date_from": "2026-12-31", "date_to": "2026-12-31"}, "31 Dec 2026"),
-        ({"date_from": "2025-12-30", "date_to": "2026-01-03"}, "30 Dec 2025 – 3 Jan 2026"),
+        ({"date_from": "2025-12-30", "date_to": "2026-01-03"}, "30 Dec 2025 – 03 Jan 2026"),
     ],
 )
 def test_trigger_label_for_one_sided_single_day_and_year_spanning_ranges(client, db_session, params, label):
@@ -291,16 +292,17 @@ def test_today_comes_from_the_server_clock(client, db_session, monkeypatch):
     assert 'data-today="2026-11-30"' in html
 
 
-def test_clear_dates_keeps_the_other_filters_and_the_field(client, db_session):
+def test_clear_dates_drops_the_whole_date_filter_and_keeps_the_other_filters(client, db_session):
     db_session.commit()
 
     html = client.get("/sms", params={
         "date_from": "2026-12-24", "date_to": "2026-12-31", "sender": "BANK-A", "date_field": "transaction",
     }).text
 
+    # Transaction with no bounds still filters, so the field goes too.
     href = re.search(r'<a class="lnk" href="([^"]*)">Clear dates</a>', html).group(1).replace("&amp;", "&")
-    assert "date_from" not in href and "date_to" not in href
-    assert "sender=BANK-A" in href and "date_field=transaction" in href
+    assert "date_from" not in href and "date_to" not in href and "date_field" not in href
+    assert "sender=BANK-A" in href
 
 
 def test_the_summary_counts_the_days_of_the_range(client, db_session):
@@ -342,3 +344,78 @@ def test_the_calendar_script_and_icons_are_wired_into_the_page(client, db_sessio
         assert 'id="%s"' % icon in html
     # The page marks itself scripted, so CSS can swap the fallback inputs out.
     assert 'classList.add("js")' in html
+
+
+# --- Review fixes (#60) -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"date_to": "9999-12-31"},
+        {"date_from": "0001-01-01"},
+        {"date_from": "0001-01-01", "date_to": "9999-12-31"},
+    ],
+)
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo", "America/New_York"])
+def test_bounds_at_the_year_limits_are_refused_not_a_server_error(client, db_session, monkeypatch, zone, params):
+    # Adding a day to the last date, or taking the first date's midnight in
+    # a zone ahead of UTC, would overflow: both must read as an invalid range.
+    monkeypatch.setenv("LOCAL_TZ", zone)
+    _sms(db_session, "synthetic a", _utc(1, 9))
+    db_session.commit()
+
+    for field in ("received", "transaction"):
+        response = client.get("/sms", params={**params, "date_field": field})
+
+        assert response.status_code == 200
+        assert "Invalid date range" in response.text
+
+
+@pytest.mark.parametrize("value", ["2026-W01-1", "20261231", "2026-12-3", "٢٠٢٦-١٢-٣١", " 2026-12-31"])
+@pytest.mark.parametrize("field", ["date_from", "date_to"])
+def test_only_the_yyyy_mm_dd_shape_is_a_date(client, db_session, field, value):
+    # Python 3.13 reads week dates and bare digits too; the URL form is ISO only.
+    a = _sms(db_session, "synthetic a", _utc(1, 9))
+    db_session.commit()
+
+    html = client.get("/sms", params={field: value}).text
+
+    assert "Invalid date range" in html
+    assert _listed(html) == [a.id]
+
+
+def test_today_is_read_once_per_request(client, db_session, monkeypatch):
+    # The presets, the calendar's today and the current-preset mark must all
+    # agree, even if the request straddles midnight.
+    calls = []
+
+    def fake_today():
+        calls.append(1)
+        return date(2026, 11, 30)
+
+    monkeypatch.setattr(sms_browser, "today", fake_today)
+    db_session.commit()
+
+    assert client.get("/sms", params={"date_from": "2026-11-23", "date_to": "2026-11-30"}).status_code == 200
+    assert len(calls) == 1
+
+
+def test_the_summary_line_is_a_polite_live_region(client, db_session):
+    db_session.commit()
+
+    html = client.get("/sms", params={"date_from": "2026-12-24", "date_to": "2026-12-31"}).text
+
+    # The calendar script rewrites this line ("Now pick the end day").
+    assert 'class="dp-sum" aria-live="polite"' in html
+
+
+def test_the_popover_shadow_is_a_theme_token():
+    # PRODUCT.md: every colour is a custom property with a dark and a light value.
+    css = (Path(sms_browser.__file__).parent.parent / "static" / "app.css").read_text()
+    dark = css[css.index(":root {"):css.index(':root[data-theme="light"]')]
+    light = css[css.index(':root[data-theme="light"]'):css.index("* { box-sizing")]
+
+    assert "--pop-shadow:" in dark and "--pop-shadow:" in light
+    pop_rule = re.search(r"\.js \.dp-pop \{[^}]*\}", css).group(0)
+    assert "var(--pop-shadow)" in pop_rule and "rgba" not in pop_rule

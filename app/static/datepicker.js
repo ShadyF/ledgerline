@@ -11,21 +11,35 @@
   /* The open picker: its elements, the range shown, and the pick in progress. */
   var cur = null;
 
-  /* Set when a pick submits the form: the swapped-in trigger then takes focus. */
-  var refocus = false;
+  /* A selector, set when this file's controls submit the form: after the swap
+     the element it matches takes focus (the trigger, or the checked radio). */
+  var refocus = null;
 
   /* ---- Days are ISO strings (YYYY-MM-DD); UTC dates do the arithmetic, so the
-     browser's time zone never moves a day. ---- */
+     browser's time zone never moves a day. Years stay within 1..9999, the
+     range the server accepts; a move past either end stays on the same day. ---- */
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
-  function parse(day) { var p = day.split("-"); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); }
-  function iso(d) { return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()); }
-  function shift(day, days) { var d = parse(day); d.setUTCDate(d.getUTCDate() + days); return iso(d); }
+  function utc(y, m, d) {
+    // Date.UTC reads years 0..99 as 1900..1999, so set the year on its own.
+    var date = new Date(0);
+    date.setUTCFullYear(y, m, d);
+    return date;
+  }
+  function parse(day) { var p = day.split("-"); return utc(+p[0], +p[1] - 1, +p[2]); }
+  function iso(d) { return ("000" + d.getUTCFullYear()).slice(-4) + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()); }
+  function inRange(d) { return d.getUTCFullYear() >= 1 && d.getUTCFullYear() <= 9999; }
+  function shift(day, days) {
+    var d = parse(day);
+    d.setUTCDate(d.getUTCDate() + days);
+    return inRange(d) ? iso(d) : day;
+  }
   function shiftMonth(day, months) {
     // Keep the day number, clamped to the shorter month (31 Jan -> 28 Feb).
     var d = parse(day), want = d.getUTCDate();
     d.setUTCDate(1);
     d.setUTCMonth(d.getUTCMonth() + months);
-    var last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    if (!inRange(d)) return day;
+    var last = utc(d.getUTCFullYear(), d.getUTCMonth() + 1, 0).getUTCDate();
     d.setUTCDate(Math.min(want, last));
     return iso(d);
   }
@@ -66,12 +80,13 @@
 
   function range() {
     // While picking, the band runs from the start to the hovered day; else
-    // it is the applied range. An open-ended range shows its one bound.
+    // it is the applied range. An open range keeps null on its open side,
+    // so only the bound that is set gets a cap.
     if (cur.pending) {
       var end = cur.hover || cur.start;
       return cur.start < end ? [cur.start, end] : [end, cur.start];
     }
-    if (cur.from || cur.to) return [cur.from || cur.to, cur.to || cur.from];
+    if (cur.from || cur.to) return [cur.from || null, cur.to || null];
     return null;
   }
 
@@ -81,7 +96,7 @@
     cur.cal.querySelectorAll(".dp-d").forEach(function (button) {
       var day = button.dataset.date, cell = button.parentNode;
       var isStart = !!span && day === span[0], isEnd = !!span && day === span[1];
-      var mid = !!span && day > span[0] && day < span[1];
+      var mid = !!span && !!span[0] && !!span[1] && day > span[0] && day < span[1];
       cell.classList.toggle("dp-s", isStart);
       cell.classList.toggle("dp-e", isEnd);
       cell.classList.toggle("dp-m", mid);
@@ -151,7 +166,7 @@
     close(false);
 
     // The swap removes the day that had focus, so ask for focus on the new trigger.
-    refocus = true;
+    refocus = ".sl-date .dp-btn";
     form.requestSubmit();
   }
 
@@ -232,10 +247,23 @@
   });
 
   document.body.addEventListener("htmx:afterSettle", function () {
-    // After the picked range loads, keep keyboard users on the date filter.
+    // After the new page loads, keep keyboard users on the control they used.
     if (!refocus) return;
-    refocus = false;
-    var trigger = document.querySelector(".dp-btn");
-    if (trigger) trigger.focus();
+    var target = document.querySelector(refocus);
+    refocus = null;
+    if (target) target.focus();
+  });
+
+  /* A failed request leaves the old page in place, so there is nothing to refocus. */
+  ["htmx:responseError", "htmx:sendError"].forEach(function (name) {
+    document.body.addEventListener(name, function () { refocus = null; });
+  });
+
+  document.addEventListener("change", function (event) {
+    // The Received / Transaction toggle submits the form (base.html); its swap
+    // would drop focus to the page, so return it to the checked radio.
+    if (event.target.matches('.sl-date input[name="date_field"]')) {
+      refocus = '.sl-date input[name="date_field"]:checked';
+    }
   });
 })();

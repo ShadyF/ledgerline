@@ -174,10 +174,16 @@ def llm_parse_info(session: Session, message_id: int) -> Optional[dict]:
     }
 
 
+def format_day(day: date, with_year: bool = True) -> str:
+    """The one way the app writes a calendar day: "13 Dec 2026", or "13 Dec"
+    when the year is left out."""
+    return day.strftime("%d %b %Y" if with_year else "%d %b")
+
+
 def date_label(value: Optional[str]) -> str:
     """A stored YYYY-MM-DD date as "13 Dec 2026"; anything else as stored."""
     try:
-        return datetime.strptime(value or "", "%Y-%m-%d").strftime("%d %b %Y")
+        return format_day(datetime.strptime(value or "", "%Y-%m-%d").date())
     except ValueError:
         return value or ""
 
@@ -243,6 +249,25 @@ def today() -> date:
     return datetime.now(config.local_tz()).date()
 
 
+def _parse_bound(value: str) -> date:
+    """One date bound, strictly YYYY-MM-DD (ASCII digits).
+
+    ``date.fromisoformat`` also reads week dates and bare digits, which the
+    URL form never offers. The first and last representable days are
+    refused too: the range filter adds a day to the end and converts local
+    midnights to UTC, and either step overflows at those limits.
+    """
+    # Only the plain shape passes; everything else is "not a date".
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError(value)
+
+    # The limits themselves cannot be filtered on safely.
+    day = date.fromisoformat(value)
+    if day in (date.min, date.max):
+        raise ValueError(value)
+    return day
+
+
 def date_range(params: dict) -> dict:
     """The date filter the ?date_from / ?date_to / ?date_field params ask for.
 
@@ -258,9 +283,9 @@ def date_range(params: dict) -> dict:
     # Parse each bound; any bad one refuses the whole range.
     try:
         if params.get("date_from"):
-            found["start"] = date.fromisoformat(params["date_from"])
+            found["start"] = _parse_bound(params["date_from"])
         if params.get("date_to"):
-            found["end"] = date.fromisoformat(params["date_to"])
+            found["end"] = _parse_bound(params["date_to"])
     except ValueError:
         found.update(start=None, end=None, error="use dates like 2026-11-30")
         return found
@@ -312,12 +337,10 @@ def _utc_midnight(day: date, tz) -> datetime:
     return datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc)
 
 
-def presets(params: dict, dates: dict) -> list[dict]:
+def presets(params: dict, dates: dict, now: date) -> list[dict]:
     """Each preset's label and the /sms URL it opens: the current filters
-    and date field with from = today - N and to = today. ``current`` marks
-    the preset that equals the range already applied."""
-    # Every preset counts back from the same local today.
-    now = today()
+    and date field with from = now - N and to = now. ``current`` marks the
+    preset that equals the range already applied."""
     found = []
 
     # One chip per preset; it is current when the applied range matches it.
@@ -331,12 +354,7 @@ def presets(params: dict, dates: dict) -> list[dict]:
     return found
 
 
-def _short_date(day: date, with_year: bool) -> str:
-    """A day as '24 Dec', or '24 Dec 2026' when the year is shown."""
-    return "%d %s%s" % (day.day, day.strftime("%b"), " %d" % day.year if with_year else "")
-
-
-def date_filter(params: dict, dates: dict) -> dict:
+def date_filter(params: dict, dates: dict, now: date) -> dict:
     """What the date picker's trigger and calendar show for the applied range.
 
     ``label`` is the trigger text (None for no range), ``summary`` the line
@@ -346,7 +364,7 @@ def date_filter(params: dict, dates: dict) -> dict:
     """
     start, end = dates["start"], dates["end"]
     found = {
-        "today": today().isoformat(),
+        "today": now.isoformat(),
         "start": start.isoformat() if start else "",
         "end": end.isoformat() if end else "",
         "label": None,
@@ -362,16 +380,16 @@ def date_filter(params: dict, dates: dict) -> dict:
     if start and end:
         days = (end - start).days + 1
         if start == end:
-            found["label"] = _short_date(start, True)
+            found["label"] = format_day(start)
         else:
-            found["label"] = "%s – %s" % (_short_date(start, start.year != end.year), _short_date(end, True))
+            found["label"] = "%s – %s" % (format_day(start, start.year != end.year), format_day(end))
         found["summary"] = "%s · %d day%s" % (found["label"], days, "" if days == 1 else "s")
 
     # An open range names its one bound.
     elif start:
-        found["label"] = found["summary"] = "From " + _short_date(start, True)
+        found["label"] = found["summary"] = "From " + format_day(start)
     elif end:
-        found["label"] = found["summary"] = "Until " + _short_date(end, True)
+        found["label"] = found["summary"] = "Until " + format_day(end)
     return found
 
 
@@ -1001,6 +1019,10 @@ def _render_page(
         # so the counts and Tick all honour it; a refused range is ignored.
         dates = date_range(params)
 
+        # Today is read once, so the presets, the calendar's today marker and
+        # the current-preset mark cannot disagree across midnight.
+        now = today()
+
         # The SMS the sender, Parse and date filters keep, filtered in SQL.
         stage = params.get("status")
         sender = params.get("sender")
@@ -1082,8 +1104,8 @@ def _render_page(
             "filters": filters,
             "dates": dates,
             "date_fields": DATE_FIELDS,
-            "presets": presets(params, dates),
-            "date_picker": date_filter(params, dates),
+            "presets": presets(params, dates, now),
+            "date_picker": date_filter(params, dates, now),
             "ledgers": [(name, LEDGER_LABELS[name]) for name in names],
             "active": active,
             "active_label": LEDGER_LABELS.get(active, active),

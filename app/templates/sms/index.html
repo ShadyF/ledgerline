@@ -50,7 +50,7 @@
         <div class="dp-pop" id="dp-pop" role="dialog" aria-label="Choose date range">
           <div class="dp-pre">{% for p in presets %}<a class="dp-chip" href="{{ p.href }}"{% if p.current %} aria-current="true"{% endif %}>{{ p.label }}</a>{% endfor %}</div>
           <div class="dp-cal"></div>
-          <div class="dp-f"><span class="dp-sum">{{ date_picker.summary }}</span><a class="lnk" href="{{ url(date_from=None, date_to=None) }}">Clear dates</a></div>
+          <div class="dp-f"><span class="dp-sum" aria-live="polite">{{ date_picker.summary }}</span><a class="lnk" href="{{ url(date_from=None, date_to=None, date_field=None) }}">Clear dates</a></div>
         </div>
       </div>
       <span class="seg" role="radiogroup" aria-label="Date applies to">
