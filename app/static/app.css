@@ -737,7 +737,8 @@ a.sl-by:hover b { color: var(--blu); }
 .sl-g.del-blocked { border-color: color-mix(in srgb, var(--amb) 40%, var(--line)); }
 .sl-g > .sl-why { padding: 0 .7rem .4rem; font-size: .75rem; }
 .sl-boxes { display: grid; gap: .4rem; padding: .75rem 1.25rem 0; font-size: .8125rem; }
-.sl-boxes label { display: flex; align-items: center; gap: .5rem; }
+/* The drawer sits inside the filter form: undo .filters label's column. */
+.sl-boxes label { flex: none; display: flex; flex-direction: row; align-items: center; gap: .5rem; font-size: .8125rem; color: var(--tx); }
 .sl-boxes label.dis { color: var(--mut); }
 .sl-del-one { justify-self: start; }
 .sl-drawer footer { display: flex; gap: .5rem; padding: .9rem 1.25rem; border-top: 1px solid var(--line); }
