@@ -263,16 +263,17 @@ def _execute_one(message_id: int, delete_sure: bool, sure_refused: bool = False)
         result.sure = SURE_DELETED
         result.reason = "Deleted from Ledgerline and Sure"
 
-        # Sure no longer holds the ids: forget them at once, so a local
-        # delete that fails below retries as local-only, not as a Sure
-        # delete that meets a 404 forever.
-        _forget_sure_ids(message_id)
-
     # The local hard delete; the database cascade removes the children. A
     # row deleted meanwhile (another tab) deletes nothing and says so. A
     # database failure keeps the row and is reported, never a 500 that
     # hides the rows already done.
     try:
+        # Sure no longer holds the ids: forget them first, in their own
+        # commit, so a local delete that fails next retries as local-only,
+        # not as a Sure delete that meets a 404 forever.
+        if result.sure == SURE_DELETED:
+            _forget_sure_ids(message_id)
+
         with db_session() as session:
             gone = session.execute(sql_delete(Message).where(Message.id == message_id)).rowcount
     except SQLAlchemyError as exc:
@@ -319,7 +320,13 @@ def _delete_in_sure(message_id: int, sure_ids: tuple[str, ...]) -> Optional[_Sur
 
     # One transfer leg went before the failure: store only the remaining
     # leg, so a retry deletes it rather than meeting a 404 on the gone one.
-    _keep_remaining_leg(message_id, error.deleted_leg)
+    # A database failure here only loses that shortcut; the result still
+    # reports the Sure failure.
+    try:
+        _keep_remaining_leg(message_id, error.deleted_leg)
+    except SQLAlchemyError:
+        pass
+
     # "May remain": Sure's effect on a confirmed pair is unverified (#50),
     # so the other leg may already be gone with the first.
     return _SureFailure(

@@ -45,7 +45,7 @@ A forward whose SMS text has the same SHA-256 hash as an already-processed SMS, 
 _Avoid_: dup, retry
 
 **Original**:
-Any SMS that is not a **Duplicate**: the processed SMS that a later forward with the same text is matched against. Once an original is deleted, the next identical forward is processed as new.
+Any SMS that is not a **Duplicate**. A later forward with the same text is matched against the oldest original and stored as its **Duplicate**.
 _Avoid_: master, first copy, source SMS
 
 **Format variation**:
@@ -65,7 +65,7 @@ One of the two mirrored transactions that a **Transfer rule** writes to a **Ledg
 _Avoid_: half, side, mirror row
 
 **Partial transfer**:
-A **Ledger write** of a **Transfer rule** that stopped after the first **Transfer leg** reached the ledger but before the app stored that leg's id. The leg may exist in the ledger, and the app cannot find or delete it by id.
+A **Ledger write** of a **Transfer rule** that failed after its first **Transfer leg** may have reached the ledger, before the app learned that leg's ledger id. The app cannot delete that leg, so it can stay in the ledger after the SMS is deleted.
 _Avoid_: half transfer, broken transfer
 
 **Unconfirmed transfer**:
