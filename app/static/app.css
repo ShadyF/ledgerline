@@ -600,8 +600,8 @@ input, textarea { font: inherit; color: inherit; }
 .sl-derr { flex-basis: 100%; margin: 0; }
 /* The duplicate filter's hint gives way to the tick bar, which repeats it.
    It keeps its space, so ticking a box never shifts the rows under the cursor. */
-.sl-dhint { flex-basis: 100%; margin: 0; font-size: .8125rem; }
-.sl.has-sel .sl-dhint { visibility: hidden; }
+.sl-duphint { flex-basis: 100%; margin: 0; font-size: .8125rem; }
+.sl.has-sel .sl-duphint { visibility: hidden; }
 .mutd { color: var(--mut); }
 .lnk { color: var(--blu); }
 .lnk:hover { text-decoration: underline; }
@@ -700,14 +700,15 @@ a.sl-by:hover b { color: var(--blu); }
 .sl-t > thead > tr > th.c-chk, .sl-t > tbody > tr > td.c-chk { padding-left: 1rem; }
 .sl-t > tbody > tr.tk > td { background: color-mix(in srgb, var(--amb) 7%, transparent); }
 .sl-scroll { padding-bottom: 6rem; }
-.sl-bar { position: absolute; left: 50%; bottom: 1.5rem; z-index: 4; transform: translate(-50%, 1rem); opacity: 0; pointer-events: none; display: flex; align-items: center; gap: 1rem; padding: .55rem .6rem .55rem 1rem; background: var(--pan); border: 1px solid var(--line); border-radius: .75rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); transition: transform .2s cubic-bezier(.2, .8, .2, 1), opacity .2s; white-space: nowrap; font-size: .8125rem; }
 /* The bar shows only with SMS ticked. Its left: 50% would cap its width at
    half the pane and squeeze the ledger picker onto two lines, so it takes its
-   natural width; on a pane too narrow for one line, whole items wrap. */
-.sl-bar { width: max-content; max-width: calc(100% - 2rem); flex-wrap: wrap; justify-content: center; }
+   natural width; on a pane too narrow for one line, whole items wrap.
+   Hidden, it is also invisible, so Tab never lands on its buttons. */
+.sl-bar { position: absolute; left: 50%; bottom: 1.5rem; z-index: 4; transform: translate(-50%, 1rem); opacity: 0; visibility: hidden; pointer-events: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 1rem; width: max-content; max-width: calc(100% - 2rem); padding: .55rem .6rem .55rem 1rem; background: var(--pan); border: 1px solid var(--line); border-radius: .75rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); transition: transform .2s cubic-bezier(.2, .8, .2, 1), opacity .2s, visibility .2s; white-space: nowrap; font-size: .8125rem; }
+/* The global .seg may wrap; in the bar the Securo / Sure picker stays side by side. */
 .sl-bar .seg { flex-wrap: nowrap; }
-.sl.has-sel .sl-bar { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
-.sl-bar button.lnk { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; }
+.sl.has-sel .sl-bar { transform: translate(-50%, 0); opacity: 1; visibility: visible; pointer-events: auto; }
+.sl-bar button.lnk, .sl-duphint button.lnk { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; }
 .sl-to { display: inline-flex; align-items: center; gap: .5rem; color: var(--mut); }
 .sl-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); z-index: 5; }
 .sl-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(30rem, 92%); z-index: 6; background: var(--pan); border-left: 1px solid var(--line); display: flex; flex-direction: column; box-shadow: -12px 0 30px rgba(0, 0, 0, .25); }

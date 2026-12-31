@@ -1,4 +1,4 @@
-"""Duplicate count in the Parse select and the tick-bar hint (#61, design #53).
+"""Duplicate count, the duplicate hint and when the tick bar shows (#61, design #53).
 
 Route-level tests: 'Duplicate (N)' counts the duplicates the other active
 filters keep, so N is what Tick all selects under the duplicate filter;
@@ -110,9 +110,22 @@ def test_hint_shows_only_with_the_duplicate_filter(client, db_session):
 
     assert HINT in on
     assert HINT not in off and HINT not in none
-    # With nothing ticked the hint sits under the filters, not in the bar.
-    assert re.search(r'<p class="[^"]*\bsl-dhint\b[^"]*">' + HINT, on)
-    assert "sl-dhint" not in off and "sl-dhint" not in none
+    # With nothing ticked the hint sits under the filters with its own Tick all,
+    # since the bar and its Tick all stay hidden until a box is ticked.
+    assert re.search(
+        r'<p class="[^"]*\bsl-duphint\b[^"]*"><button class="lnk" name="all" value="1">'
+        r"Tick all 4 matching</button>, then Preview delete</p>",
+        on,
+    )
+    assert "sl-duphint" not in off and "sl-duphint" not in none
+
+
+def test_no_header_hint_when_no_duplicate_matches(client, db_session):
+    # A Tick all of nothing would be a dead end, so the line is left out.
+    _seed(db_session)
+    html = client.get("/sms", params={"status": "duplicate", "securo": "written"}).text
+
+    assert "sl-duphint" not in html
 
 
 def _page_classes(html):
@@ -120,22 +133,25 @@ def _page_classes(html):
 
 
 def _bar_shown(html):
-    """True when a CSS rule that shows the bar matches the page's classes.
+    """True when the page wrapper carries the class that raises the tick bar."""
+    return "has-sel" in _page_classes(html)
 
-    The bar is hidden by default (opacity 0) and shown by rules like
-    `.sl.has-sel .sl-bar { ... opacity: 1 ... }`, so it is shown when every
-    class such a rule asks of the page wrapper is on #sms-page."""
+
+def test_only_a_tick_raises_the_bar_in_the_stylesheet():
+    # Read the rules without comments, so a comment never hides a selector.
     css = (Path(main_module.__file__).parent / "static" / "app.css").read_text()
-    classes = _page_classes(html)
-    for selectors, body in re.findall(r"([^{}]+)\{([^}]*)\}", css):
-        if "opacity: 1" not in body:
-            continue
-        for selector in selectors.split(","):
-            parts = selector.split()
-            if len(parts) == 2 and parts[1] == ".sl-bar":
-                if set(parts[0].strip(".").split(".")) <= classes:
-                    return True
-    return False
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+
+    # Every rule that makes the bar opaque must hang off .has-sel alone, so
+    # _bar_shown above matches what the browser shows.
+    raising = [
+        selector.strip()
+        for selectors, body in re.findall(r"([^{}]+)\{([^}]*)\}", css)
+        if re.search(r"opacity:\s*1\b", body)
+        for selector in selectors.split(",")
+        if selector.split()[-1:] == [".sl-bar"]
+    ]
+    assert raising == [".sl.has-sel .sl-bar"]
 
 
 @pytest.mark.parametrize(
@@ -152,8 +168,8 @@ def _bar_shown(html):
     ],
 )
 def test_bar_stays_hidden_with_nothing_ticked(client, db_session, params):
+    # Load the list under a filter with no SMS ticked.
     _seed(db_session)
-
     html = client.get("/sms", params=params).text
 
     # A filter alone never raises the bar: it needs a ticked SMS.
@@ -161,11 +177,13 @@ def test_bar_stays_hidden_with_nothing_ticked(client, db_session, params):
 
 
 def test_bar_shows_with_its_hint_once_duplicates_are_ticked(client, db_session):
+    # Tick two duplicates under the duplicate filter.
     _seed(db_session)
-    ids = [str(m.id) for m in db_session.query(Message).filter_by(status="duplicate").limit(2)]
-
+    duplicates = db_session.query(Message).filter_by(status="duplicate").order_by(Message.id)
+    ids = [str(m.id) for m in duplicates.limit(2)]
     html = client.get("/sms", params={"status": "duplicate", "ids": ids}).text
 
+    # The bar is up, counts the two ticks and carries the hint.
     assert _bar_shown(html)
     bar = re.search(r'<div class="sl-bar".*?</div>', html, re.S).group(0)
     assert '<b data-tick-count>2</b> ticked' in bar
