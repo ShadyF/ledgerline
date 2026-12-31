@@ -46,7 +46,7 @@
           <label>From <input type="text" name="date_from" value="{{ params.date_from or '' }}" placeholder="YYYY-MM-DD" inputmode="numeric" autocomplete="off"></label>
           <label>To <input type="text" name="date_to" value="{{ params.date_to or '' }}" placeholder="YYYY-MM-DD" inputmode="numeric" autocomplete="off"></label>
         </span>
-        <button type="button" class="dp-btn{% if dates.error %} bad{% elif date_picker.label %} on{% endif %}" aria-haspopup="dialog" aria-expanded="false" aria-controls="dp-pop"><svg class="i" aria-hidden="true"><use href="#i-cal"/></svg><span class="v{% if not date_picker.label %} ph{% endif %}">{{ date_picker.label or "Any date" }}</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
+        <button type="button" class="dp-btn{% if dates.error %} bad{% elif date_picker.label %} on{% endif %}" aria-label="Date range: {{ date_picker.label or 'any date' }}" aria-haspopup="dialog" aria-expanded="false" aria-controls="dp-pop"><svg class="i" aria-hidden="true"><use href="#i-cal"/></svg><span class="v{% if not date_picker.label %} ph{% endif %}">{{ date_picker.label or "Any date" }}</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
         <div class="dp-pop" id="dp-pop" role="dialog" aria-label="Choose date range">
           <div class="dp-pre">{% for p in presets %}<a class="dp-chip" href="{{ p.href }}"{% if p.current %} aria-current="true"{% endif %}>{{ p.label }}</a>{% endfor %}</div>
           <div class="dp-cal"></div>

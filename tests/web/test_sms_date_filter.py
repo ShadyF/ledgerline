@@ -213,6 +213,8 @@ def test_trigger_shows_the_range_when_one_is_set(client, db_session):
     # The label folds the shared year, and the border turns amber ("on").
     assert _trigger_label(html) == "24 Dec – 31 Dec 2026"
     assert re.search(r'class="dp-btn on"', html)
+    # A screen reader hears what the trigger holds, not just a date.
+    assert 'aria-label="Date range: 24 Dec – 31 Dec 2026"' in html
     # The calendar reads the range and today from data attributes.
     assert 'data-from="2026-12-24"' in html and 'data-to="2026-12-31"' in html
 

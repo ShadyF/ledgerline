@@ -11,6 +11,9 @@
   /* The open picker: its elements, the range shown, and the pick in progress. */
   var cur = null;
 
+  /* Set when a pick submits the form: the swapped-in trigger then takes focus. */
+  var refocus = false;
+
   /* ---- Days are ISO strings (YYYY-MM-DD); UTC dates do the arithmetic, so the
      browser's time zone never moves a day. ---- */
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
@@ -146,6 +149,9 @@
     root.querySelector('input[name="date_from"]').value = from;
     root.querySelector('input[name="date_to"]').value = to;
     close(false);
+
+    // The swap removes the day that had focus, so ask for focus on the new trigger.
+    refocus = true;
     form.requestSubmit();
   }
 
@@ -223,5 +229,13 @@
       cur.focus = day.dataset.date;
       paint();
     }
+  });
+
+  document.body.addEventListener("htmx:afterSettle", function () {
+    // After the picked range loads, keep keyboard users on the date filter.
+    if (!refocus) return;
+    refocus = false;
+    var trigger = document.querySelector(".dp-btn");
+    if (trigger) trigger.focus();
   });
 })();
