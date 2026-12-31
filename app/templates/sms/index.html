@@ -32,18 +32,30 @@
           {% for st in stages %}<option value="{{ st }}"{% if st == params.status %} selected{% endif %}>{{ "Duplicate (%d)" % duplicates if st == "duplicate" else st }}</option>{% endfor %}
         </select>
       </label>
-      {# The date filter (#60): a from/to range, presets that set only
-         from/to, and the field the range applies to. #}
-      <span class="sl-dates">
-        <label>From <input type="date" name="date_from" value="{{ params.date_from or '' }}" data-autosubmit></label>
-        <label>To <input type="date" name="date_to" value="{{ params.date_to or '' }}" data-autosubmit></label>
-        {% for label, href in presets %}<a class="lnk" href="{{ href }}">{{ label }}</a>{% endfor %}
-        <span class="seg" role="radiogroup" aria-label="Date applies to">
-          {% for key, label in date_fields.items() %}<label><input type="radio" name="date_field" value="{{ key }}"{% if dates.field == key %} checked{% endif %} data-autosubmit>{{ label }}</label>{% endfor %}
-        </span>
-      </span>
       {% if params.sender or params.status or filters or params.date_from or params.date_to or params.date_field %}<a class="btn ghost" href="/sms">Clear filters</a>{% endif %}
       <noscript><button class="btn">Filter</button></noscript>
+    </div>
+    {# The date filter (#60) on its own row under Sender and Parse. With
+       script, the trigger opens one calendar (app/static/datepicker.js) and
+       the From / To inputs stay hidden but still submit. Without script,
+       those inputs show as plain text fields next to the preset links. #}
+    <div class="sl-date" data-dp data-today="{{ date_picker.today }}" data-from="{{ date_picker.start }}" data-to="{{ date_picker.end }}">
+      <span class="lbl">Date</span>
+      <div class="dp">
+        <span class="dp-inputs">
+          <label>From <input type="text" name="date_from" value="{{ params.date_from or '' }}" placeholder="YYYY-MM-DD" inputmode="numeric" autocomplete="off"></label>
+          <label>To <input type="text" name="date_to" value="{{ params.date_to or '' }}" placeholder="YYYY-MM-DD" inputmode="numeric" autocomplete="off"></label>
+        </span>
+        <button type="button" class="dp-btn{% if dates.error %} bad{% elif date_picker.label %} on{% endif %}" aria-haspopup="dialog" aria-expanded="false" aria-controls="dp-pop"><svg class="i" aria-hidden="true"><use href="#i-cal"/></svg><span class="v{% if not date_picker.label %} ph{% endif %}">{{ date_picker.label or "Any date" }}</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
+        <div class="dp-pop" id="dp-pop" role="dialog" aria-label="Choose date range">
+          <div class="dp-pre">{% for p in presets %}<a class="dp-chip" href="{{ p.href }}"{% if p.current %} aria-current="true"{% endif %}>{{ p.label }}</a>{% endfor %}</div>
+          <div class="dp-cal"></div>
+          <div class="dp-f"><span class="dp-sum">{{ date_picker.summary }}</span><a class="lnk" href="{{ url(date_from=None, date_to=None) }}">Clear dates</a></div>
+        </div>
+      </div>
+      <span class="seg" role="radiogroup" aria-label="Date applies to">
+        {% for key, label in date_fields.items() %}<label><input type="radio" name="date_field" value="{{ key }}"{% if dates.field == key %} checked{% endif %} data-autosubmit>{{ label }}</label>{% endfor %}
+      </span>
     </div>
     {% if dates.error %}<p class="err sl-derr" role="alert">Invalid date range: {{ dates.error }}. The date filter is not applied.</p>{% endif %}
   </header>

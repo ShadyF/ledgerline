@@ -185,3 +185,158 @@ def test_tick_all_takes_every_sms_in_the_range_past_the_cap(client, db_session, 
     assert "1 of 3" in html
     ticked = re.findall(r'name="write_ids" value="(\d+)"', html)
     assert sorted(int(i) for i in ticked) == sorted(m.id for m in inside)
+
+
+# --- The one-calendar picker (#60): the server-rendered parts ----------------
+# The calendar itself is plain JS (app/static/datepicker.js); these tests cover
+# what the server prints: the trigger, the row placement, the no-JS inputs,
+# the presets and today's date.
+
+
+def _picker(html):
+    """The markup of the date filter row, from its opening tag to the toggle."""
+    start = html.index('class="sl-date"')
+    return html[start:html.index("</header>", start)]
+
+
+def _trigger_label(html):
+    """The text inside the trigger button's value span."""
+    return re.search(r'<button type="button" class="dp-btn[^"]*"[^>]*>.*?<span class="v[^"]*">([^<]*)</span>', html, re.S).group(1)
+
+
+def test_trigger_shows_the_range_when_one_is_set(client, db_session):
+    _sms(db_session, "synthetic a", _utc(1, 9))
+    db_session.commit()
+
+    html = client.get("/sms", params={"date_from": "2026-12-24", "date_to": "2026-12-31"}).text
+
+    # The label folds the shared year, and the border turns amber ("on").
+    assert _trigger_label(html) == "24 Dec – 31 Dec 2026"
+    assert re.search(r'class="dp-btn on"', html)
+    # The calendar reads the range and today from data attributes.
+    assert 'data-from="2026-12-24"' in html and 'data-to="2026-12-31"' in html
+
+
+def test_trigger_says_any_date_without_a_range(client, db_session):
+    db_session.commit()
+
+    html = client.get("/sms").text
+
+    assert _trigger_label(html) == "Any date"
+    assert 'class="dp-btn on"' not in html
+    assert 'data-from=""' in html and 'data-to=""' in html
+
+
+@pytest.mark.parametrize(
+    "params, label",
+    [
+        ({"date_from": "2026-12-24"}, "From 24 Dec 2026"),
+        ({"date_to": "2026-12-31"}, "Until 31 Dec 2026"),
+        ({"date_from": "2026-12-31", "date_to": "2026-12-31"}, "31 Dec 2026"),
+        ({"date_from": "2025-12-30", "date_to": "2026-01-03"}, "30 Dec 2025 – 3 Jan 2026"),
+    ],
+)
+def test_trigger_label_for_one_sided_single_day_and_year_spanning_ranges(client, db_session, params, label):
+    db_session.commit()
+
+    assert _trigger_label(client.get("/sms", params=params).text) == label
+
+
+def test_date_row_sits_below_the_sender_and_parse_controls(client, db_session):
+    db_session.commit()
+
+    html = client.get("/sms").text
+
+    # Sender, then Parse, then the date row, which is not inside the tools row.
+    assert html.index('name="sender"') < html.index('name="status"') < html.index('class="sl-date"')
+    tools = html[html.index('class="sl-tools"'):html.index('<div class="sl-date"')]
+    assert tools.count("<div") == 0 and tools.count("</div>") == 1
+    # The Received / Transaction toggle sits in the date row.
+    assert 'name="date_field" value="received"' in _picker(html)
+
+
+def test_the_real_inputs_still_submit_without_javascript(client, db_session):
+    db_session.commit()
+
+    html = client.get("/sms", params={"date_from": "2026-12-24", "date_to": "2026-12-31"}).text
+
+    # Plain text inputs inside the form carry the ISO values; the script
+    # hides them and fills them, but never replaces them.
+    assert re.search(r'<input[^>]*type="text"[^>]*name="date_from"[^>]*value="2026-12-24"', html)
+    assert re.search(r'<input[^>]*type="text"[^>]*name="date_to"[^>]*value="2026-12-31"', html)
+    assert html.index('<form class="filters"') < html.index('name="date_from"')
+
+
+def test_presets_are_last_7_and_last_30_days_only_and_mark_the_current_one(client, db_session, monkeypatch):
+    monkeypatch.setattr(sms_browser, "today", lambda: date(2026, 11, 30))
+    db_session.commit()
+
+    html = client.get("/sms", params={"date_from": "2026-11-23", "date_to": "2026-11-30"}).text
+
+    chips = re.findall(r'<a class="dp-chip"([^>]*)>([^<]*)</a>', html)
+    assert [label for _, label in chips] == ["Last 7 days", "Last 30 days"]
+    assert "This month" not in html
+    # Only the preset that equals the set range is marked current.
+    assert [("aria-current" in attrs) for attrs, _ in chips] == [True, False]
+
+
+def test_today_comes_from_the_server_clock(client, db_session, monkeypatch):
+    monkeypatch.setattr(sms_browser, "today", lambda: date(2026, 11, 30))
+    db_session.commit()
+
+    html = client.get("/sms").text
+
+    assert 'data-today="2026-11-30"' in html
+
+
+def test_clear_dates_keeps_the_other_filters_and_the_field(client, db_session):
+    db_session.commit()
+
+    html = client.get("/sms", params={
+        "date_from": "2026-12-24", "date_to": "2026-12-31", "sender": "BANK-A", "date_field": "transaction",
+    }).text
+
+    href = re.search(r'<a class="lnk" href="([^"]*)">Clear dates</a>', html).group(1).replace("&amp;", "&")
+    assert "date_from" not in href and "date_to" not in href
+    assert "sender=BANK-A" in href and "date_field=transaction" in href
+
+
+def test_the_summary_counts_the_days_of_the_range(client, db_session):
+    db_session.commit()
+
+    html = client.get("/sms", params={"date_from": "2026-12-24", "date_to": "2026-12-31"}).text
+
+    assert "8 days" in _picker(html)
+
+
+@pytest.mark.parametrize(
+    "params, shown",
+    [
+        ({"date_from": "2026-12-31", "date_to": "2026-12-24"}, "2026-12-31 – 2026-12-24"),
+        ({"date_from": "not-a-date"}, "not-a-date – …"),
+    ],
+)
+def test_an_invalid_range_marks_the_trigger_and_keeps_what_was_typed(client, db_session, params, shown):
+    db_session.commit()
+
+    html = client.get("/sms", params=params).text
+
+    # The trigger turns red and shows the raw values; no range reaches the calendar.
+    assert re.search(r'class="dp-btn bad"', html)
+    assert _trigger_label(html) == shown
+    assert 'data-from=""' in html and 'data-to=""' in html
+    assert "Invalid date range" in html and 'role="alert"' in html
+
+
+def test_the_calendar_script_and_icons_are_wired_into_the_page(client, db_session):
+    db_session.commit()
+
+    html = client.get("/sms").text
+
+    assert '<script src="/static/datepicker.js" defer></script>' in html
+    # The script path serves, and the sprite has the calendar icons.
+    assert client.get("/static/datepicker.js").status_code == 200
+    for icon in ("i-cal", "i-chev-l", "i-chev-r"):
+        assert 'id="%s"' % icon in html
+    # The page marks itself scripted, so CSS can swap the fallback inputs out.
+    assert 'classList.add("js")' in html

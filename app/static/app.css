@@ -594,14 +594,11 @@ input, textarea { font: inherit; color: inherit; }
 .sl-tools label { flex-direction: row; }
 .sl-hf select, .sl-tools select { width: auto; }
 .sl-hf select { width: 100%; }
-/* The date filter (#60): from/to, presets and the field toggle on one line. */
-.sl-dates { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; font-size: .8125rem; }
-.sl-dates input[type="date"] { width: auto; }
 .sl-derr { flex-basis: 100%; margin: 0; }
 .mutd { color: var(--mut); }
 .lnk { color: var(--blu); }
 .lnk:hover { text-decoration: underline; }
-.sl-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: 1rem 1.5rem .75rem; border-bottom: 1px solid var(--line); }
+.sl-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: 1rem 1.5rem .75rem; position: relative; z-index: 3; border-bottom: 1px solid var(--line); }
 .sl-head h1 { font-size: 1rem; font-weight: 600; }
 .sl-active { display: inline-flex; align-items: center; gap: .4rem; color: var(--mut); font-size: .8125rem; }
 .sl-active b { color: var(--tx); font-weight: 500; }
@@ -750,3 +747,64 @@ a.sl-by:hover b { color: var(--blu); }
 .sl-conf { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .sl-conf p { width: 100%; }
 .sl-led > .btn { justify-self: start; }
+
+/* ===== SMS list date filter (#60): one calendar range picker ===== */
+
+/* Row 2 of the header: the date filter, right-aligned under Sender and Parse. */
+.sl-date { flex-basis: 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem .75rem; font-size: .8125rem; }
+.sl-date > .lbl { font-size: .75rem; color: var(--mut); }
+.dp { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+
+/* Without script: two plain From / To text fields and the preset links. The
+   head script adds .js to <html>, which swaps these for the trigger below. */
+.dp-inputs { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.dp-inputs label { flex-direction: row; align-items: center; gap: .4rem; font-size: .75rem; color: var(--mut); }
+.dp-inputs input { width: 7.6rem; padding: .3rem .45rem; border-radius: .4rem; border: 1px solid var(--line); background: var(--bg); color: var(--tx); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.dp-btn { display: none; }
+.dp-pop { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; }
+.dp-pre { display: flex; flex-wrap: wrap; gap: .35rem; }
+.dp-f { display: flex; align-items: center; gap: .75rem; font-size: .75rem; color: var(--mut); }
+.dp-cal:empty { display: none; }
+.js .dp-inputs { display: none; }
+
+/* The trigger looks like the neighbouring selects; a set range turns the
+   border amber, as an active filter does, and a refused one turns it red. */
+.js .dp-btn { display: inline-flex; align-items: center; gap: .5rem; min-width: 14.5rem; padding: .3rem .5rem .3rem .6rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--bg); color: var(--tx); font-size: .8125rem; }
+.dp-btn .i { color: var(--mut); }
+.dp-btn .v { flex: 1; text-align: left; font-variant-numeric: tabular-nums; }
+.dp-btn .ph { color: var(--mut); }
+.dp-btn.on { border-color: var(--amb); }
+.dp-btn.on .i:first-child { color: var(--amb); }
+.dp-btn.bad { border-color: var(--bad); }
+.dp-btn.bad .i:first-child { color: var(--bad); }
+.dp-btn[aria-expanded="true"] { border-color: var(--amb); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amb) 18%, transparent); }
+
+/* The popover: presets, one month, a summary line. */
+.js .dp-pop { --fill: color-mix(in srgb, var(--amb) 14%, var(--pan)); display: none; position: absolute; top: calc(100% + .4rem); right: 0; z-index: 10; width: 19.5rem; padding: .75rem; background: var(--pan); border: 1px solid var(--line); border-radius: .75rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); }
+.js .dp-pop.open { display: block; }
+.js .dp-pre { margin-bottom: .75rem; }
+.js .dp-f { justify-content: space-between; margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); }
+.dp-chip { display: inline-flex; align-items: center; padding: .15rem .65rem; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--tx); font-size: .75rem; }
+.dp-chip:hover { background: var(--hover); }
+.dp-chip[aria-current="true"] { border-color: var(--amb); color: var(--amb); background: color-mix(in srgb, var(--amb) 8%, var(--pan)); }
+
+.dp-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: .35rem; }
+.dp-h b { font-weight: 600; }
+.dp-t { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; }
+.dp-t th { padding: .25rem 0; font-size: .6875rem; font-weight: 500; color: var(--mut); }
+.dp-t td { position: relative; height: 2.35rem; padding: 0; }
+/* In-range band: a strip behind the day circles, half-width at both caps. */
+.dp-t td.dp-m::before, .dp-t td.dp-s::before, .dp-t td.dp-e::before { content: ""; position: absolute; left: 0; right: 0; top: .175rem; bottom: .175rem; background: var(--fill); }
+.dp-t td.dp-s::before { left: 50%; }
+.dp-t td.dp-e::before { right: 50%; }
+.dp-t td.dp-s.dp-e::before { display: none; }
+.dp-t td.dp-m:first-child::before, .dp-t td.dp-s:first-child::before { border-radius: 1rem 0 0 1rem; }
+.dp-t td.dp-m:last-child::before, .dp-t td.dp-e:last-child::before { border-radius: 0 1rem 1rem 0; }
+.dp-d { position: relative; z-index: 1; width: 2rem; height: 2rem; border: 0; border-radius: 50%; background: transparent; color: var(--tx); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.dp-d:hover { background: var(--rai); }
+.dp-t td.dp-m .dp-d:hover { background: color-mix(in srgb, var(--amb) 26%, var(--pan)); }
+.dp-t td.dp-s .dp-d, .dp-t td.dp-e .dp-d { background: var(--amb); color: var(--bg); font-weight: 600; }
+/* Today: a small dot under the number, so it can share a day with an end cap. */
+.dp-d.today { font-weight: 600; }
+.dp-d.today::after { content: ""; position: absolute; left: 50%; bottom: .28rem; width: .25rem; height: .25rem; margin-left: -.125rem; border-radius: 50%; background: var(--amb); }
+.dp-t td.dp-s .today::after, .dp-t td.dp-e .today::after { background: var(--bg); }

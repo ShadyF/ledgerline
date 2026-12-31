@@ -312,15 +312,67 @@ def _utc_midnight(day: date, tz) -> datetime:
     return datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc)
 
 
-def presets(params: dict) -> list[tuple[str, str]]:
+def presets(params: dict, dates: dict) -> list[dict]:
     """Each preset's label and the /sms URL it opens: the current filters
-    and date field with from = today - N and to = today."""
+    and date field with from = today - N and to = today. ``current`` marks
+    the preset that equals the range already applied."""
     # Every preset counts back from the same local today.
     now = today()
-    return [
-        (label, page_url(params, date_from=(now - timedelta(days=days)).isoformat(), date_to=now.isoformat()))
-        for label, days in PRESETS
-    ]
+    found = []
+
+    # One chip per preset; it is current when the applied range matches it.
+    for label, days in PRESETS:
+        start = now - timedelta(days=days)
+        found.append({
+            "label": label,
+            "href": page_url(params, date_from=start.isoformat(), date_to=now.isoformat()),
+            "current": dates["start"] == start and dates["end"] == now,
+        })
+    return found
+
+
+def _short_date(day: date, with_year: bool) -> str:
+    """A day as '24 Dec', or '24 Dec 2026' when the year is shown."""
+    return "%d %s%s" % (day.day, day.strftime("%b"), " %d" % day.year if with_year else "")
+
+
+def date_filter(params: dict, dates: dict) -> dict:
+    """What the date picker's trigger and calendar show for the applied range.
+
+    ``label`` is the trigger text (None for no range), ``summary`` the line
+    under the calendar, and ``start`` / ``end`` the ISO days the calendar
+    highlights. An invalid range shows the values as typed and highlights
+    nothing, because it is not applied.
+    """
+    start, end = dates["start"], dates["end"]
+    found = {
+        "today": today().isoformat(),
+        "start": start.isoformat() if start else "",
+        "end": end.isoformat() if end else "",
+        "label": None,
+        "summary": "",
+    }
+
+    # A refused range keeps what the user typed, so the fault is visible.
+    if dates["error"]:
+        found["label"] = "%s – %s" % (params.get("date_from") or "…", params.get("date_to") or "…")
+        return found
+
+    # A closed range folds the shared year; a single day shows once.
+    if start and end:
+        days = (end - start).days + 1
+        if start == end:
+            found["label"] = _short_date(start, True)
+        else:
+            found["label"] = "%s – %s" % (_short_date(start, start.year != end.year), _short_date(end, True))
+        found["summary"] = "%s · %d day%s" % (found["label"], days, "" if days == 1 else "s")
+
+    # An open range names its one bound.
+    elif start:
+        found["label"] = found["summary"] = "From " + _short_date(start, True)
+    elif end:
+        found["label"] = found["summary"] = "Until " + _short_date(end, True)
+    return found
 
 
 def ledger_state(
@@ -1030,7 +1082,8 @@ def _render_page(
             "filters": filters,
             "dates": dates,
             "date_fields": DATE_FIELDS,
-            "presets": presets(params),
+            "presets": presets(params, dates),
+            "date_picker": date_filter(params, dates),
             "ledgers": [(name, LEDGER_LABELS[name]) for name in names],
             "active": active,
             "active_label": LEDGER_LABELS.get(active, active),
