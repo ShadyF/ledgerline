@@ -1,3 +1,11 @@
+## [1.13.1](https://github.com/ShadyF/ledgerline/compare/v1.13.0...v1.13.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* review fixes for the tick bar (duplicate hint, focus, tests) ([c43f68f](https://github.com/ShadyF/ledgerline/commit/c43f68f322e27aa660f2ff02c1a8fd2875611840eebbf3c91add391b1e3fb835))
+* tick bar shows only with SMS ticked and keeps its ledger picker on one line ([d00455a](https://github.com/ShadyF/ledgerline/commit/d00455a1a0802847fd9197230cb6da23ccbf8b6d98df21b1ff51b16f3e382499)), closes [#61](https://github.com/ShadyF/ledgerline/issues/61)
+
 # [1.13.0](https://github.com/ShadyF/ledgerline/compare/v1.12.1...v1.13.0) (2026-12-31)
 
 
