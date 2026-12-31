@@ -12,7 +12,7 @@
 {% block title %}SMS — Ledgerline{% endblock %}
 {% block body %}
 {% import "sms/_macros.html" as k %}
-<div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}{% if params.status == 'duplicate' %} sl-duplicate{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
+<div id="sms-page" class="sl{% if ticked %} has-sel{% endif %}" hx-boost="true" hx-target="#sms-page" hx-select="#sms-page" hx-swap="outerHTML">
 <form class="filters" method="get" action="/sms">
   {% if tick_all %}<input type="hidden" name="all" value="1" data-tick-all>{% endif %}
   <header class="sl-head">
@@ -57,6 +57,10 @@
         {% for key, label in date_fields.items() %}<label><input type="radio" name="date_field" value="{{ key }}"{% if dates.field == key %} checked{% endif %} data-autosubmit>{{ label }}</label>{% endfor %}
       </span>
     </div>
+    {# The duplicate filter's next step (#61). The tick bar shows only with
+       SMS ticked, so with none the hint sits here; once a box is ticked the
+       bar carries it instead. #}
+    {% if params.status == 'duplicate' %}<p class="mutd sl-dhint">Tick all, then Preview delete</p>{% endif %}
     {% if dates.error %}<p class="err sl-derr" role="alert">Invalid date range: {{ dates.error }}. The date filter is not applied.</p>{% endif %}
   </header>
 

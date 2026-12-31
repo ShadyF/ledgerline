@@ -2,11 +2,13 @@
 
 Route-level tests: 'Duplicate (N)' counts the duplicates the other active
 filters keep, so N is what Tick all selects under the duplicate filter;
-the bar hints 'Tick all, then Preview delete' only with that filter on.
+the page hints 'Tick all, then Preview delete' only with that filter on,
+and the tick bar shows only once an SMS is ticked, under every filter.
 Both ledgers' lists are stubbed. Synthetic data only (public repo).
 """
 
 from datetime import datetime, timezone
+from pathlib import Path
 import re
 
 import pytest
@@ -108,9 +110,66 @@ def test_hint_shows_only_with_the_duplicate_filter(client, db_session):
 
     assert HINT in on
     assert HINT not in off and HINT not in none
-    # The bar shows with the hint before anything is ticked.
-    assert re.search(r'id="sms-page" class="sl[^"]*\bsl-duplicate\b', on)
-    assert "sl-duplicate" not in off
+    # With nothing ticked the hint sits under the filters, not in the bar.
+    assert re.search(r'<p class="[^"]*\bsl-dhint\b[^"]*">' + HINT, on)
+    assert "sl-dhint" not in off and "sl-dhint" not in none
+
+
+def _page_classes(html):
+    return set(re.search(r'id="sms-page" class="([^"]*)"', html).group(1).split())
+
+
+def _bar_shown(html):
+    """True when a CSS rule that shows the bar matches the page's classes.
+
+    The bar is hidden by default (opacity 0) and shown by rules like
+    `.sl.has-sel .sl-bar { ... opacity: 1 ... }`, so it is shown when every
+    class such a rule asks of the page wrapper is on #sms-page."""
+    css = (Path(main_module.__file__).parent / "static" / "app.css").read_text()
+    classes = _page_classes(html)
+    for selectors, body in re.findall(r"([^{}]+)\{([^}]*)\}", css):
+        if "opacity: 1" not in body:
+            continue
+        for selector in selectors.split(","):
+            parts = selector.split()
+            if len(parts) == 2 and parts[1] == ".sl-bar":
+                if set(parts[0].strip(".").split(".")) <= classes:
+                    return True
+    return False
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"status": "duplicate"},
+        {},
+        {"status": "unparsed"},
+        {"sender": "BANK-A"},
+        {"securo": "cant"},
+        {"sure": "cant"},
+        {"date_from": "2026-11-05"},
+        {"status": "duplicate", "sender": "BANK-A", "date_from": "2026-11-05"},
+    ],
+)
+def test_bar_stays_hidden_with_nothing_ticked(client, db_session, params):
+    _seed(db_session)
+
+    html = client.get("/sms", params=params).text
+
+    # A filter alone never raises the bar: it needs a ticked SMS.
+    assert not _bar_shown(html)
+
+
+def test_bar_shows_with_its_hint_once_duplicates_are_ticked(client, db_session):
+    _seed(db_session)
+    ids = [str(m.id) for m in db_session.query(Message).filter_by(status="duplicate").limit(2)]
+
+    html = client.get("/sms", params={"status": "duplicate", "ids": ids}).text
+
+    assert _bar_shown(html)
+    bar = re.search(r'<div class="sl-bar".*?</div>', html, re.S).group(0)
+    assert '<b data-tick-count>2</b> ticked' in bar
+    assert HINT in bar
 
 
 @pytest.mark.parametrize(
