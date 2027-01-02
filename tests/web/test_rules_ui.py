@@ -502,3 +502,155 @@ def test_rule_url_for_a_gone_rule_shows_the_list(client):
 
 def test_rule_url_with_a_bad_id_is_404(client):
     assert client.get("/rules?sender=38388&rule=abc").status_code == 404
+
+
+def _rule_ids(sender="38388"):
+    with db_session() as session:
+        return [r.id for r in session.query(Rule).filter(Rule.sender == sender).order_by(Rule.position)]
+
+
+def test_delete_confirm_row_strip(client):
+    first, second = _rule_ids()
+    body = client.get(f"/rules/{first}/delete?variant=row").text
+
+    # A red strip asks, with Cancel and Delete rule, and shows no SMS counts.
+    assert "Delete rule 1?" in body
+    assert "Delete rule</button>" in body
+    assert "Cancel" in body
+    assert f'hx-post="/rules/{first}/delete"' in body
+    assert "Last rule for" not in body
+    assert "SMS" not in body
+
+
+def test_delete_confirm_bar_variant_targets_the_bar(client):
+    first, _ = _rule_ids()
+    body = client.get(f"/rules/{first}/delete?variant=bar").text
+    assert 'id="bar"' in body
+    assert "Delete rule 1?" in body
+
+
+def test_delete_confirm_last_rule_line_only_for_the_last_rule(client):
+    first, second = _rule_ids()
+    assert "Last rule for" not in client.get(f"/rules/{first}/delete?variant=row").text
+
+    # With one rule left, the strip adds the LLM-parse line.
+    client.post(f"/rules/{first}/delete")
+    body = client.get(f"/rules/{second}/delete?variant=row").text
+    assert "Last rule for 38388: new SMS go to the LLM parse." in body
+
+
+def test_delete_cancel_restores_the_row_and_the_bar(client):
+    first, _ = _rule_ids()
+    row = client.get(f"/rules/{first}/row").text
+    assert "Edit rule 1" in row
+    bar = client.get(f"/rules/{first}/bar").text
+    assert "Delete" in bar and 'id="bar"' in bar
+
+
+def test_delete_removes_the_rule_and_shows_the_notice(client):
+    first, second = _rule_ids()
+    resp = client.post(f"/rules/{first}/delete", headers={"hx-request": "true"})
+
+    assert resp.status_code == 200
+    assert _rule_ids() == [second]
+    assert "Rule deleted." in resp.text
+    assert "Edit rule 1" in resp.text
+
+
+def _pane_header(html):
+    # The sender named in the pane's <h2>, not in the sender list.
+    return re.search(r"<h2>(.*?)</h2>", html).group(1)
+
+
+def _delete_all(sender, client):
+    # Delete one rule after another; keep the last response.
+    resp = None
+    for rule_id in _rule_ids(sender):
+        resp = client.post(f"/rules/{rule_id}/delete", headers={"hx-request": "true"})
+    return resp
+
+
+def _add_sender(sender):
+    with db_session() as session:
+        create_rule(session, sender=sender, regex=VALID, account_id="acct-1", rule_type="outflow")
+        session.commit()
+
+
+def test_delete_last_rule_of_a_sender_shows_the_next_sender(client):
+    # Three senders; the list order is the database order of the sender name.
+    _add_sender("AA-BEFORE")
+    _add_sender("ZZ-OTHER")
+    resp = _delete_all("38388", client)
+
+    # The pane header names the next sender in list order, not the deleted one.
+    assert _rule_ids("38388") == []
+    assert _pane_header(resp.text) == "AA-BEFORE"
+    assert "Rule deleted." in resp.text
+
+
+def test_delete_last_rule_of_the_last_sender_shows_the_previous_sender(client):
+    # Two senders at the end of the list.
+    _add_sender("ZZ-OTHER")
+    _add_sender("ZZ-PAST")
+    resp = _delete_all("ZZ-PAST", client)
+
+    # Nothing sorts after ZZ-PAST, so the one before it shows.
+    assert _pane_header(resp.text) == "ZZ-OTHER"
+
+
+def test_delete_the_only_sender_shows_the_empty_state(client):
+    # Removing every rule of the only sender leaves the empty pane.
+    resp = _delete_all("38388", client)
+    assert _pane_header(resp.text) == "SMS rules"
+
+
+def test_delete_confirm_focuses_cancel_and_alerts_inside_the_item(client):
+    first, _ = _rule_ids()
+
+    # Both variants focus Cancel and put the alert on an inner element.
+    for variant in ("row", "bar"):
+        body = client.get(f"/rules/{first}/delete?variant={variant}").text
+        assert re.search(r"<button[^>]*autofocus[^>]*>Cancel</button>", body)
+        assert 'role="alert"' in body
+    row = client.get(f"/rules/{first}/delete?variant=row").text
+    assert '<li class="del-strip">' in row
+
+
+def test_cancel_restore_returns_focus_to_the_delete_control(client):
+    first, _ = _rule_ids()
+
+    # The restored row and bar each ask for focus on their Delete control.
+    row = client.get(f"/rules/{first}/row").text
+    assert re.search(r'<button[^>]*autofocus[^>]*aria-label="Delete rule 1"|<button[^>]*aria-label="Delete rule 1"[^>]*autofocus', row)
+    bar = client.get(f"/rules/{first}/bar").text
+    assert re.search(r"<button[^>]*autofocus[^>]*>\s*<svg[^>]*>.*?</svg>Delete</button>", bar, re.S)
+
+    # A plain row has no autofocus: only the restore asks for it.
+    assert "autofocus" not in client.get("/rules?sender=38388").text
+
+
+def test_delete_success_focuses_the_notice_and_uses_a_neutral_class(client):
+    first, _ = _rule_ids()
+
+    # The notice takes focus after the swap and carries the neutral class.
+    body = client.post(f"/rules/{first}/delete", headers={"hx-request": "true"}).text
+    assert re.search(r'<div class="note ok"[^>]*autofocus', body)
+    assert '<li class="notice">' in body
+    assert 'class="offer"' not in body
+
+
+def test_a_rule_position_is_the_list_index_everywhere(client):
+    first, second = _rule_ids()
+
+    # A gap in the stored positions must not show in any fragment.
+    with db_session() as session:
+        session.get(Rule, second).position = 5
+        session.commit()
+    assert "Delete rule 2?" in client.get(f"/rules/{second}/delete?variant=bar").text
+    assert "rule 2 of 2" in client.get(f"/rules/{second}/bar").text
+    assert "Edit rule 2" in client.get(f"/rules/{second}/row").text
+
+
+def test_delete_unknown_rule_is_404(client):
+    assert client.post("/rules/999999/delete").status_code == 404
+    assert client.get("/rules/999999/delete?variant=row").status_code == 404

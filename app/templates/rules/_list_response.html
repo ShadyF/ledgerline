@@ -3,7 +3,7 @@
 {% include "rules/_ol.html" %}
 {% import "rules/_macros.html" as bar %}
 {% set bar_open = open_id or is_new %}
-{{ bar.bar(bar_open, is_new, sender, rule_pos, rules | length, error, true) }}
+{{ bar.bar(bar_open, is_new, sender, rule_pos, rules | length, error, true, open_id) }}
 {% if new_sender %}
 {% include "rules/_senders.html" %}
 {% endif %}

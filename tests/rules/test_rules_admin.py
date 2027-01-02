@@ -250,3 +250,20 @@ def test_edit_to_transfer_refuses_a_left_out_plain_ledger(db_session):
             db_session, rule.id, sender=SENDER, regex=REGEX, rule_type="outflow",
             accounts={"securo": ("a-1", "a-2")}, is_transfer=True,
         )
+
+
+def test_delete_removes_the_rule_and_closes_the_gap(db_session):
+    first = create(db_session)
+    second = create(db_session)
+    third = create(db_session)
+    db_session.commit()
+
+    # Deleting the middle rule returns its sender and renumbers the rest.
+    assert rules_admin.delete_rule(db_session, second.id) == SENDER
+    db_session.commit()
+    assert [(r.id, r.position) for r in ordered(db_session)] == [(first.id, 1), (third.id, 2)]
+
+
+def test_delete_unknown_rule_is_refused(db_session):
+    with pytest.raises(rules_admin.RuleError, match="Rule not found"):
+        rules_admin.delete_rule(db_session, 999999)
