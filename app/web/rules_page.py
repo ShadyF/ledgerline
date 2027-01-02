@@ -21,7 +21,7 @@ from app.web.sms_browser import highlight_regex
 from app.db import db_session
 from app.models import Rule
 from app.pipeline import jobs, no_account
-from app.rules.admin import RuleError, create_rule, delete_rule, edit_rule, move_rule
+from app.rules.admin import RuleError, create_rule, delete_rule, edit_rule, move_rule, sender_rules
 from app.rules.validation import MAX_CAPTURE_GROUPS, MAX_PATTERN_LENGTH
 
 router = APIRouter()
@@ -100,13 +100,7 @@ def _account_lines(rule: Rule, ledgers: list[dict]) -> list[dict]:
 def _rules_for(session, sender: str | None, ledgers: list[dict]) -> list[dict]:
     if not sender:
         return []
-    rules = (
-        session.execute(
-            select(Rule).where(Rule.sender == sender).order_by(Rule.position)
-        )
-        .scalars()
-        .all()
-    )
+    rules = sender_rules(session, sender)
     return [
         {
             "id": r.id,
@@ -501,26 +495,28 @@ def move_rule_route(request: Request, rule_id: int, direction: str):
     return templates.TemplateResponse(request, "rules/_list_response.html", ctx)
 
 
-def _sender_rule_ids(session, sender: str) -> list[int]:
-    """The sender's rule ids in order, so a rule's place and the last-rule
-    check come from the same list the page shows."""
-    return list(
-        session.execute(
-            select(Rule.id).where(Rule.sender == sender).order_by(Rule.position)
-        ).scalars()
-    )
+def _next_sender(senders: list[str], gone: str) -> str | None:
+    """The sender to show once `gone` has left the list: the one after it in
+    list order, else the one before it, else none."""
+    at = senders.index(gone)
+    rest = senders[:at] + senders[at + 1:]
+    if not rest:
+        return None
+    return rest[at] if at < len(rest) else rest[-1]
 
 
 @router.get("/rules/{rule_id}/delete")
 def delete_rule_confirm(request: Request, rule_id: int, variant: str = "row"):
     """The red confirm strip that replaces the clicked row or the editor bar."""
     with db_session() as session:
+        # A rule that is gone means a stale page.
         rule = session.get(Rule, rule_id)
         if rule is None:
             raise HTTPException(status_code=404)
 
-        # The last-rule line shows only when no other rule of the sender is left.
-        ids = _sender_rule_ids(session, rule.sender)
+        # The place and the last-rule line come from the sender's ordered list,
+        # like the rows on the page.
+        ids = [r.id for r in sender_rules(session, rule.sender)]
         ctx = {
             "request": request,
             "rule_id": rule.id,
@@ -536,11 +532,16 @@ def delete_rule_confirm(request: Request, rule_id: int, variant: str = "row"):
 def closed_row(request: Request, rule_id: int):
     """The closed row again: Cancel on the confirm strip restores it."""
     with db_session() as session:
+        # A rule that is gone means a stale page.
         rule = session.get(Rule, rule_id)
         if rule is None:
             raise HTTPException(status_code=404)
+
+        # Build the sender's rows so the place is the list index.
         ledgers = _ledgers(session)
         rules = _rules_for(session, rule.sender, ledgers)
+
+    # Render only this row, and ask for focus on its Delete button.
     index = next(i for i, r in enumerate(rules) if r["id"] == rule_id)
     return templates.TemplateResponse(
         request,
@@ -550,6 +551,7 @@ def closed_row(request: Request, rule_id: int):
             "pos": index + 1,
             "is_first": index == 0,
             "is_last": index == len(rules) - 1,
+            "focus_delete": True,
         },
     )
 
@@ -558,14 +560,18 @@ def closed_row(request: Request, rule_id: int):
 def editor_bar(request: Request, rule_id: int):
     """The editor's action bar again: Cancel on the confirm strip restores it."""
     with db_session() as session:
+        # A rule that is gone means a stale page.
         rule = session.get(Rule, rule_id)
         if rule is None:
             raise HTTPException(status_code=404)
+
+        # The place is the list index, the same as the rows and the strip.
+        ids = [r.id for r in sender_rules(session, rule.sender)]
         ctx = {
             "request": request,
             "sender": rule.sender,
-            "pos": rule.position,
-            "total": len(_sender_rule_ids(session, rule.sender)),
+            "pos": ids.index(rule.id) + 1,
+            "total": len(ids),
             "rule_id": rule.id,
         }
     return templates.TemplateResponse(request, "rules/_bar.html", ctx)
@@ -574,14 +580,24 @@ def editor_bar(request: Request, rule_id: int):
 @router.post("/rules/{rule_id}/delete")
 def delete_rule_route(request: Request, rule_id: int):
     with db_session() as session:
-        # A rule that is already gone is a stale page.
+        # Note the sender list first: the next sender is picked from it.
+        rule = session.get(Rule, rule_id)
+        if rule is None:
+            raise HTTPException(status_code=404)
+        before = [s["sender"] for s in _senders(session)]
+
+        # A rule that vanished meanwhile is a stale page.
         try:
             sender = delete_rule(session, rule_id)
         except RuleError:
             raise HTTPException(status_code=404)
 
-        # Re-render the sender's list; with no rules left the sender has left
-        # the list, so the page shows the next sender instead.
-        ctx = _base_context(request, session, sender)
+        # Keep the sender while it has rules. Once its last rule is gone it has
+        # left the list, so show the next sender (else the previous, else the
+        # empty state), in the same order the sender list uses.
+        show = sender
+        if not sender_rules(session, sender):
+            show = _next_sender(before, sender)
+        ctx = _base_context(request, session, show)
         ctx["notice"] = "Rule deleted."
     return templates.TemplateResponse(request, "rules/_select_response.html", ctx)
