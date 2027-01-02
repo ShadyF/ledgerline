@@ -1,0 +1,4 @@
+{# The editor's action bar for an open rule, as a plain swap of #bar (the
+   restore after Cancel on the delete strip). #}
+{% import "rules/_macros.html" as bar %}
+{{ bar.bar(true, false, sender, pos, total, none, false, rule_id) }}

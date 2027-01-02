@@ -502,3 +502,75 @@ def test_rule_url_for_a_gone_rule_shows_the_list(client):
 
 def test_rule_url_with_a_bad_id_is_404(client):
     assert client.get("/rules?sender=38388&rule=abc").status_code == 404
+
+
+def _rule_ids(sender="38388"):
+    with db_session() as session:
+        return [r.id for r in session.query(Rule).filter(Rule.sender == sender).order_by(Rule.position)]
+
+
+def test_delete_confirm_row_strip(client):
+    first, second = _rule_ids()
+    body = client.get(f"/rules/{first}/delete?variant=row").text
+
+    # A red strip asks, with Cancel and Delete rule, and shows no SMS counts.
+    assert "Delete rule 1?" in body
+    assert "Delete rule</button>" in body
+    assert "Cancel" in body
+    assert f'hx-post="/rules/{first}/delete"' in body
+    assert "Last rule for" not in body
+    assert "SMS" not in body
+
+
+def test_delete_confirm_bar_variant_targets_the_bar(client):
+    first, _ = _rule_ids()
+    body = client.get(f"/rules/{first}/delete?variant=bar").text
+    assert 'id="bar"' in body
+    assert "Delete rule 1?" in body
+
+
+def test_delete_confirm_last_rule_line_only_for_the_last_rule(client):
+    first, second = _rule_ids()
+    assert "Last rule for" not in client.get(f"/rules/{first}/delete?variant=row").text
+
+    # With one rule left, the strip adds the LLM-parse line.
+    client.post(f"/rules/{first}/delete")
+    body = client.get(f"/rules/{second}/delete?variant=row").text
+    assert "Last rule for 38388: new SMS go to the LLM parse." in body
+
+
+def test_delete_cancel_restores_the_row_and_the_bar(client):
+    first, _ = _rule_ids()
+    row = client.get(f"/rules/{first}/row").text
+    assert "Edit rule 1" in row
+    bar = client.get(f"/rules/{first}/bar").text
+    assert "Delete" in bar and 'id="bar"' in bar
+
+
+def test_delete_removes_the_rule_and_shows_the_notice(client):
+    first, second = _rule_ids()
+    resp = client.post(f"/rules/{first}/delete", headers={"hx-request": "true"})
+
+    assert resp.status_code == 200
+    assert _rule_ids() == [second]
+    assert "Rule deleted." in resp.text
+    assert "Edit rule 1" in resp.text
+
+
+def test_delete_last_rule_of_a_sender_shows_the_next_sender(client):
+    with db_session() as session:
+        create_rule(session, sender="ZZ-OTHER", regex=VALID, account_id="acct-1", rule_type="outflow")
+        session.commit()
+    for rule_id in _rule_ids():
+        resp = client.post(f"/rules/{rule_id}/delete", headers={"hx-request": "true"})
+
+    # The emptied sender left the list and the page shows the next one.
+    assert _rule_ids() == []
+    assert "ZZ-OTHER" in resp.text
+    assert 'href="/rules?sender=38388"' not in resp.text
+    assert "Rule deleted." in resp.text
+
+
+def test_delete_unknown_rule_is_404(client):
+    assert client.post("/rules/999999/delete").status_code == 404
+    assert client.get("/rules/999999/delete?variant=row").status_code == 404

@@ -820,3 +820,16 @@ a.sl-by:hover b { color: var(--blu); }
 .dp-d.today { font-weight: 600; }
 .dp-d.today::after { content: ""; position: absolute; left: 50%; bottom: .28rem; width: .25rem; height: .25rem; margin-left: -.125rem; border-radius: 50%; background: var(--amb); }
 .dp-t td.dp-s .today::after, .dp-t td.dp-e .today::after { background: var(--bg); }
+
+/* Delete rule (#62): the row or the editor bar becomes one red-tinted confirm strip. */
+.del-strip { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .7rem 1rem; border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line)); background: color-mix(in srgb, var(--bad) 8%, var(--pan)); }
+.del-strip .del-msg { flex: 1 1 16rem; }
+.del-strip strong { color: var(--bad); font-weight: 700; font-size: .875rem; }
+.del-strip p { margin: .15rem 0 0; color: var(--mut); font-size: .8125rem; }
+.del-strip .del-act { display: flex; gap: .5rem; }
+.btn.del { color: var(--bad); }
+.btn.del-go { background: var(--bad); border-color: var(--bad); color: var(--bg); font-weight: 600; }
+.btn.del-go:hover { background: color-mix(in srgb, var(--bad) 88%, var(--tx)); }
+.ib.del:hover { color: var(--bad); }
+.note.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); background: color-mix(in srgb, var(--ok) 8%, var(--pan)); }
+.note.ok .i, .note.ok strong { color: var(--ok); }

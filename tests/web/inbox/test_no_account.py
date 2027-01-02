@@ -528,3 +528,18 @@ def test_a_stale_offer_for_a_rule_without_an_account_writes_nothing(
     assert "The rule has no Sure account now." in resp.text
     assert enqueued == []
     assert inbox_queue.no_account_conditions(db_session)[0]["waiters"] == 1
+
+
+def test_deleting_the_rule_leaves_its_refusals_as_ordinary_dead_letters(db_session, ledgers, enqueued, pushed, client):
+    rule = _rule(db_session)
+    message_id = _refused_sms(db_session)
+    assert len(inbox_queue.no_account_conditions(db_session)) == 1
+
+    # The owner deletes the rule from the Rules page.
+    assert client.post(f"/rules/{rule.id}/delete").status_code == 200
+
+    # The pinned row is gone; the SMS is an ordinary dead letter in the Inbox.
+    db_session.expire_all()
+    assert inbox_queue.no_account_conditions(db_session) == []
+    assert _sure_write(db_session, message_id).error_kind == "no_account"
+    assert len(inbox_queue.items(db_session)) == 1

@@ -1,0 +1,21 @@
+{# The delete confirm strip. It replaces the clicked row (a list item) or the
+   editor bar (a footer); Cancel fetches the original back. No SMS counts. #}
+{% macro strip() %}
+  <div class="del-msg">
+    <strong>Delete rule {{ pos }}?</strong>
+    {% if is_last_rule %}<p>Last rule for {{ sender }}: new SMS go to the LLM parse.</p>{% endif %}
+  </div>
+  <div class="del-act">
+    {% if in_bar %}
+    <button class="btn" type="button" hx-get="/rules/{{ rule_id }}/bar" hx-target="#bar" hx-swap="outerHTML">Cancel</button>
+    {% else %}
+    <button class="btn" type="button" hx-get="/rules/{{ rule_id }}/row" hx-target="closest li" hx-swap="outerHTML">Cancel</button>
+    {% endif %}
+    <button class="btn del-go" type="button" hx-post="/rules/{{ rule_id }}/delete" hx-target="#pane-det" hx-swap="outerHTML">Delete rule</button>
+  </div>
+{% endmacro %}
+{% if in_bar %}
+<footer class="bar del-strip" id="bar" role="alert">{{ strip() }}</footer>
+{% else %}
+<li class="del-strip" role="alert">{{ strip() }}</li>
+{% endif %}

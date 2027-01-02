@@ -1,4 +1,4 @@
-"""SMS rule manager UI: list, edit, reorder, and the validation-error state.
+"""SMS rule manager UI: list, edit, reorder, delete, and the validation-error state.
 
 Server-rendered HTMX fragments over the rule-manager service (app.rules.admin).
 The editor is a ledger grid (#24, variant B): one row per ledger, active ledger
@@ -21,7 +21,7 @@ from app.web.sms_browser import highlight_regex
 from app.db import db_session
 from app.models import Rule
 from app.pipeline import jobs, no_account
-from app.rules.admin import RuleError, create_rule, edit_rule, move_rule
+from app.rules.admin import RuleError, create_rule, delete_rule, edit_rule, move_rule
 from app.rules.validation import MAX_CAPTURE_GROUPS, MAX_PATTERN_LENGTH
 
 router = APIRouter()
@@ -499,3 +499,89 @@ def move_rule_route(request: Request, rule_id: int, direction: str):
             pass  # A bad direction leaves the order unchanged; re-render it.
         ctx = _base_context(request, session, rule.sender)
     return templates.TemplateResponse(request, "rules/_list_response.html", ctx)
+
+
+def _sender_rule_ids(session, sender: str) -> list[int]:
+    """The sender's rule ids in order, so a rule's place and the last-rule
+    check come from the same list the page shows."""
+    return list(
+        session.execute(
+            select(Rule.id).where(Rule.sender == sender).order_by(Rule.position)
+        ).scalars()
+    )
+
+
+@router.get("/rules/{rule_id}/delete")
+def delete_rule_confirm(request: Request, rule_id: int, variant: str = "row"):
+    """The red confirm strip that replaces the clicked row or the editor bar."""
+    with db_session() as session:
+        rule = session.get(Rule, rule_id)
+        if rule is None:
+            raise HTTPException(status_code=404)
+
+        # The last-rule line shows only when no other rule of the sender is left.
+        ids = _sender_rule_ids(session, rule.sender)
+        ctx = {
+            "request": request,
+            "rule_id": rule.id,
+            "pos": ids.index(rule.id) + 1,
+            "sender": rule.sender,
+            "is_last_rule": len(ids) == 1,
+            "in_bar": variant == "bar",
+        }
+    return templates.TemplateResponse(request, "rules/_delete_confirm.html", ctx)
+
+
+@router.get("/rules/{rule_id}/row")
+def closed_row(request: Request, rule_id: int):
+    """The closed row again: Cancel on the confirm strip restores it."""
+    with db_session() as session:
+        rule = session.get(Rule, rule_id)
+        if rule is None:
+            raise HTTPException(status_code=404)
+        ledgers = _ledgers(session)
+        rules = _rules_for(session, rule.sender, ledgers)
+    index = next(i for i, r in enumerate(rules) if r["id"] == rule_id)
+    return templates.TemplateResponse(
+        request,
+        "rules/_row.html",
+        {
+            "rule": rules[index],
+            "pos": index + 1,
+            "is_first": index == 0,
+            "is_last": index == len(rules) - 1,
+        },
+    )
+
+
+@router.get("/rules/{rule_id}/bar")
+def editor_bar(request: Request, rule_id: int):
+    """The editor's action bar again: Cancel on the confirm strip restores it."""
+    with db_session() as session:
+        rule = session.get(Rule, rule_id)
+        if rule is None:
+            raise HTTPException(status_code=404)
+        ctx = {
+            "request": request,
+            "sender": rule.sender,
+            "pos": rule.position,
+            "total": len(_sender_rule_ids(session, rule.sender)),
+            "rule_id": rule.id,
+        }
+    return templates.TemplateResponse(request, "rules/_bar.html", ctx)
+
+
+@router.post("/rules/{rule_id}/delete")
+def delete_rule_route(request: Request, rule_id: int):
+    with db_session() as session:
+        # A rule that is already gone is a stale page.
+        try:
+            sender = delete_rule(session, rule_id)
+        except RuleError:
+            raise HTTPException(status_code=404)
+
+        # Re-render the sender's list; with no rules left the sender has left
+        # the list, so the page shows the next sender instead.
+        ctx = _base_context(request, session, sender)
+        ctx["notice"] = "Rule deleted."
+    return templates.TemplateResponse(request, "rules/_select_response.html", ctx)

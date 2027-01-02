@@ -1,6 +1,12 @@
 {# The ordered rule list. Editing replaces that row in place; a new rule opens
    at the end. Only one row is open at a time. #}
 <ol class="rl" id="rl">
+  {# The delete notice: a short confirmation above the re-rendered list. #}
+  {% if notice %}
+  <li class="offer">
+    <div class="note ok" role="status"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><strong>{{ notice }}</strong></div>
+  </li>
+  {% endif %}
   {# The save offer (#40): the saved rule now has an account for a ledger
      whose refused SMS wait on it. Declining leaves them in the Inbox. #}
   {% for offer in offers or [] %}

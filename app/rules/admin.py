@@ -1,4 +1,4 @@
-"""Rule manager service: create, edit, and reorder SMS rules per sender.
+"""Rule manager service: create, edit, delete, and reorder SMS rules per sender.
 
 Validation on save rejects with clear messages the UI shows verbatim; the
 regex check is the shared validator from app.rules.validation (the same one
@@ -223,6 +223,33 @@ def move_rule(session: Session, rule_id: int, direction: str) -> Rule:
         session.flush()
     session.flush()
     return rule
+
+
+def delete_rule(session: Session, rule_id: int) -> str:
+    """Delete a rule for good and close the gap in its sender's order.
+
+    Returns the rule's sender. SMS that pointed at the rule keep their rows:
+    the database nulls the pointers (ondelete SET NULL).
+    """
+    rule = session.get(Rule, rule_id)
+    if rule is None:
+        raise RuleError("Rule not found.")
+    sender = rule.sender
+
+    # Remove the row first so its position is free again.
+    session.delete(rule)
+    session.flush()
+
+    # Renumber the survivors from 1, in order; single-row steps only move
+    # a rule into a slot that is already free, so the unique index holds.
+    survivors = session.execute(
+        select(Rule).where(Rule.sender == sender).order_by(Rule.position)
+    ).scalars().all()
+    for wanted, survivor in enumerate(survivors, start=1):
+        if survivor.position != wanted:
+            survivor.position = wanted
+            session.flush()
+    return sender
 
 
 def _validate_inputs(sender: str, regex: str, rule_type: str) -> None:

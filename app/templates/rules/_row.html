@@ -1,6 +1,6 @@
 {# A closed rule row: position, regex (named groups coloured), one account
    line per ledger (→ destination for a transfer; "no account" when the
-   ledger has none), type, and the move/edit controls. The first row cannot
+   ledger has none), type, and the move/edit/delete controls. The first row cannot
    move up, the last down. #}
 <li>
   <div class="rr">
@@ -28,6 +28,9 @@
       <button class="ib" type="button" aria-label="Edit rule {{ pos }}"
               hx-get="/rules/{{ rule.id }}/edit" hx-target="#rl" hx-swap="outerHTML">
         <svg class="i" aria-hidden="true"><use href="#i-edit"/></svg></button>
+      <button class="ib del" type="button" aria-label="Delete rule {{ pos }}"
+              hx-get="/rules/{{ rule.id }}/delete?variant=row" hx-target="closest li" hx-swap="outerHTML">
+        <svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></button>
     </span>
   </div>
 </li>
