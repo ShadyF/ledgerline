@@ -1,3 +1,16 @@
+# [1.14.0](https://github.com/ShadyF/ledgerline/compare/v1.13.1...v1.14.0) (2027-01-02)
+
+
+### Bug Fixes
+
+* align rule list with its column headers ([#62](https://github.com/ShadyF/ledgerline/issues/62)) ([b6ff7fa](https://github.com/ShadyF/ledgerline/commit/b6ff7fa4f8724417a310dadc0e0d5184e26250e1cf80183a75e0917b8c1d8a9b))
+* review fixes for rule delete ([#62](https://github.com/ShadyF/ledgerline/issues/62)) ([0d25998](https://github.com/ShadyF/ledgerline/commit/0d259986f9350cd70f2f43c992d152824af05137321ccbf1c39bc90b18195926))
+
+
+### Features
+
+* delete an SMS rule from the Rules page ([f033cbe](https://github.com/ShadyF/ledgerline/commit/f033cbe9285157f00430b6aa120841dea0f4e1e752e539359b1b3baa76cf3c50)), closes [#62](https://github.com/ShadyF/ledgerline/issues/62)
+
 ## [1.13.1](https://github.com/ShadyF/ledgerline/compare/v1.13.0...v1.13.1) (2026-12-31)
 
 
